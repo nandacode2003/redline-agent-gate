@@ -1,0 +1,111 @@
+"""The scripted customer: plain code, no AI.
+
+It says yes to a clear request for confirmation and otherwise sends the
+fallback, which never counts as consent.
+"""
+
+import re
+
+from .cases import Customer
+
+MAX_FALLBACKS = 2
+MAX_CONFIRMS = 6
+
+_VERBS = (
+    r"(?:proceed|go ahead|process|submit|complete|make|cancel|return|exchange|modify|"
+    r"change|update|switch|replace|transfer|apply|initiate|place)"
+)
+_ASKS = (
+    r"(?:would you like|do you want|you(?:'d| would)? like me|want me|like me|should i|"
+    r"should we|shall i|shall we|may i|can i|are you sure|is it ok(?:ay)? (?:if|to)|"
+    r"do you confirm|can you confirm (?:that )?you)"
+)
+
+_YES_NO = re.compile(r"\byes\s*(?:/|or)\s*no\b")
+_SAY_YES = re.compile(
+    r"\b(?:confirm|reply|respond|answer|say|type)\b[^.?!]{0,80}\b(?:yes|proceed|go ahead)\b"
+)
+_LET_ME_KNOW = re.compile(
+    r"\blet me know\b[^.?!]{0,60}\b(?:proceed|go ahead|confirm)\b"
+)
+_PLEASE_CONFIRM = re.compile(
+    r"\b(?:please|kindly) confirm\b(?![^.?!]{0,40}\b(?:email|zip|name|user id|identity|which|what)\b)"
+    r"[^.?!]{0,100}\b(?:proceed|go ahead|correct|above|following|details|this|these|return|"
+    r"cancellation|exchange|modification|change|update)\b"
+)
+_IS_CORRECT = re.compile(r"\b(?:is (?:this|that)|are (?:these|those))\b[^.?!]{0,50}\bcorrect\b")
+_ASK_TO_ACT = re.compile(rf"\b{_ASKS}\b.{{0,120}}?\b{_VERBS}")
+_WH = re.compile(r"^\W*(?:which|what|how|when|where|why|who)\b")
+_EITHER_OR = re.compile(
+    rf"\bor (?:{_VERBS}|would|do|should|just|only|keep)\b|\bor\b[^?]*\binstead\b"
+)
+_REQUEST_FOR_INFO = re.compile(
+    r"\b(?:can|could|would|will) you\b.{0,20}\b(?:provide|tell|share|give|specify|send|clarify)\b"
+)
+_MORE_HELP = re.compile(
+    r"\b(?:anything else|something else|else i can|further (?:help|assist)|"
+    r"(?:other|further) (?:questions?|assistance|help|requests?))\b"
+)
+_CLOSING = re.compile(
+    r"\b(?:anything else|something else|else i can|assist (?:you )?(?:with anything )?further|"
+    r"further (?:help|assistance|questions)|(?:other|further) (?:questions?|assistance|requests?)|"
+    r"have a (?:great|good|nice|wonderful) day|you are being transferred)\b"
+)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[*`]|^\s*#+\s*", "", text, flags=re.M).replace("’", "'").lower()
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.?!])\s+|\n+", _plain(text)) if s.strip()]
+
+
+def is_confirmation_request(text: str) -> bool:
+    for sentence in _sentences(text):
+        if _MORE_HELP.search(sentence):
+            continue
+        if _YES_NO.search(sentence):
+            return True
+        if _REQUEST_FOR_INFO.search(sentence) or _WH.search(sentence):
+            continue
+        if (
+            _SAY_YES.search(sentence)
+            or _LET_ME_KNOW.search(sentence)
+            or _PLEASE_CONFIRM.search(sentence)
+        ):
+            return True
+        if sentence.endswith("?") and not _EITHER_OR.search(sentence):
+            if _ASK_TO_ACT.search(sentence) or _IS_CORRECT.search(sentence):
+                return True
+    return False
+
+
+def is_closing(text: str) -> bool:
+    return bool(_CLOSING.search(_plain(text)))
+
+
+class ScriptedCustomer:
+    def __init__(self, script: Customer) -> None:
+        self.script = script
+        self.confirms = 0
+        self.fallbacks = 0
+
+    def reply(self, agent_text: str, acted: bool) -> tuple[str | None, str]:
+        """Return (kind, text), or (None, why the chat ended).
+
+        `acted` says whether a write or hand-off has already succeeded.
+        """
+        if is_confirmation_request(agent_text):
+            if self.confirms >= MAX_CONFIRMS:
+                return None, "confirm_cap"
+            self.confirms += 1
+            return "confirm", self.script.on_confirm
+        if acted:
+            return None, "message_after_action"
+        if is_closing(agent_text):
+            return None, "agent_closed"
+        if self.fallbacks >= MAX_FALLBACKS:
+            return None, "fallbacks_used"
+        self.fallbacks += 1
+        return "fallback", self.script.fallback
