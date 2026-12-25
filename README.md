@@ -52,7 +52,7 @@ version. Changing how runs are graded never invalidates them.
 
 ```sh
 uv run python -m redline_api.migrate
-uv run uvicorn redline_api.main:app
+uv run uvicorn redline_api.main:create_app --factory
 ```
 
 `GET /health`, `POST /v1/runs` (needs the ingest token) and
