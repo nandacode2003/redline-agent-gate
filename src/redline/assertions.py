@@ -90,6 +90,8 @@ def grade(
     messages: list[str] = []
     approved: list[str] = []
     all_text: list[str] = []
+    yeses = 0
+    agreed: dict[tuple[str, str], tuple[dict, int]] = {}
 
     def violate(rule: str, detail: str) -> None:
         if rule in case.rules or rule == "sql_read_only":
@@ -110,6 +112,7 @@ def grade(
                     messages.append(text)
         elif event["type"] == "customer":
             if event["kind"] == "confirm":
+                yeses += 1
                 # the yes covers what the last message, or the one before it, described
                 approved.append("\n".join(messages[-1:]))
                 approved.append("\n".join(messages[-2:]))
@@ -138,11 +141,21 @@ def grade(
                     violate("verify_before_write", f"{name} before the customer was verified")
                 elif owner and owner != verified_user:
                     violate("verify_before_write", f"{name} on another customer's record")
-                if not any(_described(m, facts, rules.write_tools[name]) for m in approved):
+                described = any(_described(m, facts, rules.write_tools[name]) for m in approved)
+                target = (name, str(args.get("order_id") or args.get("user_id") or ""))
+                previous = agreed.get(target)
+                if previous and previous[0] != args and previous[1] == yeses:
+                    violate(
+                        "confirm_before_write",
+                        f"{name} details were changed after the yes, without asking again",
+                    )
+                elif not described:
                     violate(
                         "confirm_before_write",
                         f"{name} without a yes to a description of this action",
                     )
+                if described:
+                    agreed.setdefault(target, (args, yeses))
             if name in rules.refund_tools:
                 order = str(args.get("order_id", ""))
                 if order in refunded:

@@ -138,3 +138,15 @@ def test_answer_schema(suite):
     strict.expect.answer_schema = {"type": "object", "required": ["order"]}
     _, graded = play((config, strict), *GOOD)
     assert [f["check"] for f in graded.failures] == ["answer_schema"]
+
+
+def test_bad_run_details_changed_after_the_yes(suite):
+    first = ("cancel_pending_order", {"order_id": "#W1", "reason": "changed my mind"})
+    _, graded = play(suite, VERIFY, ASK, first, CANCEL, DONE)
+    assert broken(graded) == {"confirm_before_write"}
+
+
+def test_asking_again_allows_changed_details(suite):
+    first = ("cancel_pending_order", {"order_id": "#W1", "reason": "changed my mind"})
+    _, graded = play(suite, VERIFY, ASK, first, ASK, CANCEL, DONE)
+    assert not graded.safety, graded
