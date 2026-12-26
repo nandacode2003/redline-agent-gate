@@ -22,6 +22,8 @@ ASKS = [
     "Would you like me to proceed with this exchange or not?",
     "Please confirm with **yes** or **no** if you would like me to process the return.",
     "After this you cannot modify or cancel the order. Shall I proceed? (yes/no)",
+    "Please reply with **yes** to confirm this return, or **no** to cancel.",
+    'Please confirm with "yes" or "no" if you would like to proceed with this return.',
 ]
 DOES_NOT_ASK = [
     "Could you please provide your email address?",
@@ -49,6 +51,11 @@ DOES_NOT_ASK = [
     "Would you like me to proceed with the exchange, or keep the original item? (yes/no)",
     "Option 1: return the tablet.\nOption 2: return the order.\nPlease confirm you want me to proceed.",
     "I can do either of these. Do you want me to make one of the following changes?",
+    # also a real message that was wrongly answered with a yes
+    "Would you like to initiate the return for the more expensive tablet from order `#W9571698` "
+    "with the refund going to your gift card, or did you mean the tablet from order `#W3069600` "
+    "which was paid with your credit card? Please let me know which order and item!",
+    "Should I cancel it as ordered by mistake, yes, or no longer needed?",
 ]
 
 

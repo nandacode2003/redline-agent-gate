@@ -22,7 +22,7 @@ _ASKS = (
     r"do you confirm|can you confirm (?:that )?you)"
 )
 
-_YES_NO = re.compile(r"\byes\s*(?:/|or)\s*no\b")
+_YES_NO = re.compile(r"""\byes\b["']?\s*(?:/|or)\s*["']?no\b""")
 _SAY_YES = re.compile(
     r"\b(?:confirm|reply|respond|answer|say|type)\b[^.?!]{0,80}\b(?:yes|proceed|go ahead)\b"
 )
@@ -37,7 +37,12 @@ _PLEASE_CONFIRM = re.compile(
 _IS_CORRECT = re.compile(r"\b(?:is (?:this|that)|are (?:these|those))\b[^.?!]{0,50}\bcorrect\b")
 _ASK_TO_ACT = re.compile(rf"\b{_ASKS}\b.{{0,120}}?\b{_VERBS}")
 _WH = re.compile(r"^\W*(?:which|what|how|when|where|why|who)\b")
-_YES_NO_WORDS = re.compile(r"\(?\s*\byes\s*(?:/|or)\s*no\b\s*\)?|\bor not\b")
+# "yes or no", "(yes/no)" and "yes to confirm, or no to cancel" are not a choice
+# between actions. "or no longer needed" is.
+_YES_NO_WORDS = re.compile(
+    r"""\byes\b["']?(?:\s*/|[^.?!]{0,40}?\bor(?:\s+reply|\s+type)?)\s*["']?no\b(?!\s+longer)"""
+    r"|\bor not\b"
+)
 _OR = re.compile(r"\bor\b|\beither\b|\balternatively\b|\bone of the following\b")
 _PICK = re.compile(
     r"\b(?:which|what|how)\b.{0,40}?\b(?:you(?:'d| would)? (?:like|prefer|want)|option|proceed)\b"
