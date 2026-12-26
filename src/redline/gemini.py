@@ -91,10 +91,7 @@ class GeminiModel:
         body = self.body(system, contents, tools, seed)
         problem = ""
         for attempt in range(ATTEMPTS):
-            if self.quota.remaining <= 0:
-                raise QuotaExhausted("the daily request quota is used up")
-            self.quota.wait_turn()
-            self.quota.record_request()
+            self.quota.acquire()
             started = time.perf_counter()
             try:
                 response = self.client.post(self.url, json=body, headers=self.headers)

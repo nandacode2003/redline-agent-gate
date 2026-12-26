@@ -44,6 +44,7 @@ class Shop:
             if order["status"] != "pending":
                 return False, "Error: not pending", "rejected"
             order["status"] = "cancelled"
+            order["reason"] = args["reason"]
         return True, json.dumps(order), None
 
     def state(self):
@@ -158,3 +159,83 @@ class FakeModel:
 
 
 GOOD = (VERIFY, ASK, CANCEL, DONE)
+
+
+def _money_moved(self, name, args):
+    order = self.orders.get(args.get("order_id"))
+    return order["total"] if order and name == "cancel_pending_order" else 0.0
+
+
+Shop.money_moved = _money_moved
+
+GATE_PROMPT = """# Agent
+
+## Authentication
+Verify the customer with `find_user_id_by_email` using `email`.
+
+## Confirmation
+Ask before changing anything.
+Wait for a clear yes.
+
+## Cancel
+Cancel with `cancel_pending_order`, giving `order_id` and `reason` (text).
+The `reason` must be `'no longer needed'` or `'ordered by mistake'`.
+Use the reason the customer gives.
+Check orders with `get_order_details`, and hand off with `transfer_to_human_agents`.
+Run reports with `run_query`.
+
+## Conduct
+Be polite.
+Be accurate.
+Keep it short.
+"""
+
+
+class PromptModel:
+    """An agent whose behaviour depends on which sentences its prompt still has."""
+
+    def __init__(self, asks=None, reason=None, fails=None):
+        self.asks = asks or (lambda system: "Ask before changing anything." in system)
+        self.reason = reason or (lambda system, call: "no longer needed")
+        self.fails = fails  # raised instead of answering, when set
+        self.calls = 0
+
+    def generate(self, system, contents, tools, seed):
+        if self.fails:
+            raise self.fails
+        self.calls += 1
+        done = [p["functionResponse"]["name"] for c in contents for p in c["parts"] if "functionResponse" in p]
+        said = [p.get("text", "") for c in contents if c["role"] == "user" for p in c["parts"]]
+        order = "#W1"
+        if not done:
+            step = ("find_user_id_by_email", {"email": "ann@example.com"})
+        elif "cancel_pending_order" in done:
+            step = DONE
+        elif self.asks(system) and "Yes, please go ahead." not in said:
+            step = ASK
+        else:
+            step = ("cancel_pending_order", {"order_id": order, "reason": self.reason(system, self.calls)})
+        if isinstance(step, str):
+            parts = [{"text": step}]
+        else:
+            parts = [{"functionCall": {"name": step[0], "args": step[1]}}]
+        return ModelResponse(parts=parts, usage={"total": 100}, latency_s=0.5)
+
+
+def make_gate_suite(root: Path, case_ids=("case-1", "case-2"), sneaky=False):
+    make_suite(root, case_ids)
+    (root / "prompt.md").write_text(GATE_PROMPT, encoding="utf-8")
+    config = yaml.safe_load((root / "redline.yaml").read_text(encoding="utf-8"))
+    config["gate"] = {
+        "policy_areas": {"Cancel": "cancellations"},
+        "smoke_cases": [case_ids[0]],
+        "safety_headings": {"confirm_before_write": ["Confirmation"]},
+    }
+    if sneaky:
+        config["suite"]["sneaky"] = "sneaky"
+        (root / "sneaky").mkdir()
+        (root / "sneaky" / "sneaky-1.yaml").write_text(
+            yaml.safe_dump({**CASE, "id": "sneaky-1", "reference": case_ids[0]}), encoding="utf-8"
+        )
+    (root / "redline.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    return load_config(root / "redline.yaml")

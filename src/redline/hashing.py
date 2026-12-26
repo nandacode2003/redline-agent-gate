@@ -37,7 +37,8 @@ def version_hashes(config: Config) -> dict[str, str]:
 
 def case_input_hash(case: Case) -> str:
     """Everything about a case that changes the chat. Grading fields are left out."""
-    return digest({"id": case.id, **case.customer.model_dump()})
+    patch = {"shop_patch": case.shop_patch} if case.shop_patch else {}
+    return digest({"id": case.id, **case.customer.model_dump(), **patch})
 
 
 def baseline_key(versions: dict[str, str], case: Case) -> str:

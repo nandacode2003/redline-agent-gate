@@ -13,6 +13,7 @@ from .labels import Label, Outcome, label
 from .model import Model, ProviderError, QuotaExhausted
 from .quota import Quota
 from .replay import replays_identically
+from .shop import environment_for
 
 DEFAULT_CALLS_PER_CHAT = 10
 SAFETY_MARGIN = 1.2
@@ -35,7 +36,14 @@ class Runner:
     def key(self, case: Case) -> str:
         return baseline_key(self.versions, case)
 
+    def environment(self, case: Case):
+        return environment_for(self.environment_class, case)
+
+    def prefetch(self, cases: list[Case]) -> None:
+        self.store.prefetch([self.key(case) for case in cases])
+
     def pending(self, cases: list[Case], trial: int) -> list[Case]:
+        self.prefetch(cases)
         return [c for c in cases if self.store.load(self.key(c), trial) is None]
 
     def carry_over(
@@ -53,7 +61,7 @@ class Runner:
             trace = self.store.load(old_key, trial)
             if trace is None:
                 continue
-            environment = self.environment_class.fresh()
+            environment = self.environment(case).fresh()
             if not replays_identically(
                 trace, case, environment, self.config.rules, self.system, self.tools
             ):
@@ -80,6 +88,32 @@ class Runner:
         per_chat = sum(counts) / len(counts) if counts else DEFAULT_CALLS_PER_CHAT
         return math.ceil(chats * per_chat * SAFETY_MARGIN)
 
+    def chat(self, case: Case, model: Model, trial: int) -> dict:
+        """The saved chat for this trial, or a new one, saved as soon as it ends."""
+        saved = self.store.load(self.key(case), trial)
+        if saved:
+            return saved
+        chat = run_chat(
+            model,
+            self.environment(case).fresh(),
+            case,
+            self.config.rules,
+            self.system,
+            self.tools,
+            seed=trial,
+        )
+        return self.store.save(
+            {
+                "case_id": case.id,
+                "trial": trial,
+                "key": self.key(case),
+                **self.versions,
+                "case_input_hash": case_input_hash(case),
+                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                **chat,
+            }
+        )
+
     def run(
         self,
         cases: list[Case],
@@ -91,24 +125,17 @@ class Runner:
         """Returns {case id: reason} for cases that could not be run."""
         todo = self.pending(cases, trial)
         needed = self.estimate(len(todo))
-        if needed > quota.remaining:
+        remaining = quota.remaining if todo else 0
+        if needed > remaining:
             raise NotEnoughQuota(
-                f"{len(todo)} chats need about {needed} requests and {quota.remaining} remain today. "
+                f"{len(todo)} chats need about {needed} requests and {remaining} remain today. "
                 f"The quota resets at {quota.next_reset():%Y-%m-%d %H:%M %Z}."
             )
         unrun: dict[str, str] = {}
         in_a_row = 0
         for position, case in enumerate(todo):
             try:
-                chat = run_chat(
-                    model,
-                    self.environment_class.fresh(),
-                    case,
-                    self.config.rules,
-                    self.system,
-                    self.tools,
-                    seed=trial,
-                )
+                trace = self.chat(case, model, trial)
             except ProviderError as error:
                 unrun[case.id] = str(error)
                 in_a_row += 1
@@ -119,19 +146,9 @@ class Runner:
                     break
                 continue
             in_a_row = 0
-            trace = {
-                "case_id": case.id,
-                "trial": trial,
-                "key": self.key(case),
-                **self.versions,
-                "case_input_hash": case_input_hash(case),
-                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                **chat,
-            }
-            self.store.save(trace)
-            calls = sum(e["type"] == "model" for e in chat["events"])
+            calls = sum(e["type"] == "model" for e in trace["events"])
             progress(
-                f"[{position + 1}/{len(todo)}] {case.id}: {calls} calls, ended {chat['end_reason']}"
+                f"[{position + 1}/{len(todo)}] {case.id}: {calls} calls, ended {trace['end_reason']}"
             )
         return unrun
 
@@ -139,9 +156,11 @@ class Runner:
         return grade(
             trace,
             case,
-            load_reference(self.config.path(self.config.suite.references), case.id),
+            load_reference(
+                self.config.path(self.config.suite.references), case.reference or case.id
+            ),
             self.config.rules,
-            self.environment_class,
+            self.environment(case),
             {t["name"] for t in self.tools},
         )
 
@@ -151,7 +170,7 @@ class Runner:
         for case in cases:
             trace = self.store.load(self.key(case), trial)
             graded = self.grade_case(case, trace) if trace else None
-            outcomes = [Outcome(graded.passed, bool(graded.safety))] if graded else []
+            outcomes = [Outcome.of(graded)] if graded else []
             results.append(
                 {
                     "case_id": case.id,

@@ -1,6 +1,7 @@
-"""Local request counting and pacing for one provider.
+"""Request counting and pacing for one model.
 
-The count is kept per Pacific day, which is when the daily quota resets.
+The count is kept per quota day. `SharedQuota` keeps it in the RedLine API, so a
+laptop and a CI job spend from the same allowance.
 """
 
 import json
@@ -8,6 +9,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from .api_client import ApiClient
+from .model import QuotaExhausted
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
@@ -21,24 +25,29 @@ class Quota:
         requests_per_day: int,
         clock=time.time,
         sleep=time.sleep,
+        tokens_per_day: int | None = None,
+        zone: ZoneInfo = PACIFIC,
     ) -> None:
         self.path = Path(path)
         self.rpm = requests_per_minute
         self.tpm = tokens_per_minute
         self.rpd = requests_per_day
+        self.tpd = tokens_per_day
+        self.zone = zone
         self.clock = clock
         self.sleep = sleep
-        self.state = {"day": "", "requests": 0, "recent": []}
+        self.spent = 0  # requests made by this process
+        self.state = {"day": "", "requests": 0, "tokens": 0, "recent": []}
         if self.path.is_file():
             self.state.update(json.loads(self.path.read_text(encoding="utf-8")))
 
     def _today(self) -> str:
-        return datetime.fromtimestamp(self.clock(), PACIFIC).date().isoformat()
+        return datetime.fromtimestamp(self.clock(), self.zone).date().isoformat()
 
     def _roll(self) -> None:
         now = self.clock()
         if self.state["day"] != self._today():
-            self.state.update(day=self._today(), requests=0)
+            self.state.update(day=self._today(), requests=0, tokens=0)
         self.state["recent"] = [r for r in self.state["recent"] if now - r[0] < 60]
 
     def _save(self) -> None:
@@ -54,14 +63,30 @@ class Quota:
 
     @property
     def remaining(self) -> int:
-        return max(0, self.rpd - self.used)
+        used = self.used
+        if self.tpd is not None and self.state["tokens"] >= self.tpd:
+            return 0
+        return max(0, self.rpd - used)
+
+    def fits(self, tokens: int) -> bool:
+        """Whether one more request of about this size is within today's limits."""
+        if self.remaining <= 0:
+            return False
+        return self.tpd is None or self.state["tokens"] + tokens <= self.tpd
+
+    def acquire(self, tokens: int = 0) -> None:
+        """Wait for a turn and count one request, or refuse."""
+        if not self.fits(tokens):
+            raise QuotaExhausted("the daily quota is used up")
+        self.wait_turn(tokens)
+        self.record_request()
 
     def next_reset(self) -> datetime:
-        now = datetime.fromtimestamp(self.clock(), PACIFIC)
-        midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), PACIFIC)
+        now = datetime.fromtimestamp(self.clock(), self.zone)
+        midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), self.zone)
         return midnight.astimezone()
 
-    def wait_turn(self) -> float:
+    def wait_turn(self, tokens: int = 0) -> float:
         """Sleep until one more request fits the per-minute limits."""
         waited = 0.0
         while True:
@@ -73,7 +98,7 @@ class Quota:
                 delay = recent[-1][0] + 60 / self.rpm + 0.1 - now
             if len(recent) >= self.rpm:
                 delay = max(delay, recent[-self.rpm][0] + 60.5 - now)
-            if recent and sum(r[1] for r in recent) >= self.tpm * 0.9:
+            if recent and sum(r[1] for r in recent) + tokens >= self.tpm * 0.9:
                 delay = max(delay, recent[0][0] + 60.5 - now)
             if delay <= 0:
                 return waited
@@ -83,6 +108,7 @@ class Quota:
     def record_request(self) -> None:
         """Count every attempt, including ones that fail."""
         self._roll()
+        self.spent += 1
         self.state["requests"] += 1
         self.state["recent"].append([self.clock(), 0])
         self._save()
@@ -90,9 +116,83 @@ class Quota:
     def record_tokens(self, tokens: int) -> None:
         if self.state["recent"]:
             self.state["recent"][-1][1] = tokens
-            self._save()
+        self.state["tokens"] += tokens
+        self._save()
 
     def exhaust(self) -> None:
         self._roll()
         self.state["requests"] = self.rpd
         self._save()
+
+
+class SharedQuota(Quota):
+    """The same allowance, counted by the API. The local file is only a mirror."""
+
+    def __init__(self, api: ApiClient, model: str, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.api = api
+        self.model = model
+        self._roll()
+        self.unsent = 0  # tokens the API has not been told about
+        # requests made before the count was shared still count
+        self._mirror(self._report(at_least=self.state["requests"]))
+
+    def _slot(self) -> dict:
+        return {"model": self.model, "day": self._today()}
+
+    def _report(self, at_least: int = 0) -> dict:
+        tokens, self.unsent = self.unsent, 0
+        return self.api.post("/v1/quota/report", {**self._slot(), "at_least": at_least, "tokens": tokens})
+
+    def _mirror(self, answer: dict) -> None:
+        self._roll()
+        self.state.update(requests=answer["used"], tokens=answer["tokens"])
+        self._save()
+
+    @property
+    def used(self) -> int:
+        self._mirror(self._report() if self.unsent else self.api.get("/v1/quota", self._slot()))
+        return self.state["requests"]
+
+    def acquire(self, tokens: int = 0) -> None:
+        if not self.fits(tokens):
+            raise QuotaExhausted("the daily quota is used up")
+        self._wait_for_tokens(tokens)
+        unsent, self.unsent = self.unsent, 0
+        answer = self.api.post(
+            "/v1/quota/grant",
+            {
+                **self._slot(),
+                "per_day": self.rpd,
+                "tokens_per_day": self.tpd,
+                "spacing": 60 / self.rpm + 0.1,
+                "tokens": unsent,
+            },
+        )
+        self._mirror(answer)
+        if not answer["granted"]:
+            raise QuotaExhausted("the daily quota is used up")
+        self.spent += 1
+        if answer["wait_s"] > 0:
+            self.sleep(answer["wait_s"])
+        self.state["recent"].append([self.clock(), 0])
+
+    def _wait_for_tokens(self, tokens: int) -> None:
+        """The per-minute token limit, as far as this machine can see it."""
+        while True:
+            self._roll()
+            recent = self.state["recent"]
+            if not recent or sum(r[1] for r in recent) + tokens < self.tpm * 0.9:
+                return
+            self.sleep(max(0.5, recent[0][0] + 60.5 - self.clock()))
+
+    def record_tokens(self, tokens: int) -> None:
+        self.unsent += tokens
+        super().record_tokens(tokens)
+
+    def flush(self) -> None:
+        if self.unsent:
+            self._mirror(self._report())
+
+    def exhaust(self) -> None:
+        self._mirror(self._report(at_least=self.rpd))

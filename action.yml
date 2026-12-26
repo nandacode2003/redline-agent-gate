@@ -1,0 +1,63 @@
+name: RedLine gate
+description: Checks a pull request that changes an AI agent's prompt, tools or model.
+
+inputs:
+  github-token:
+    description: Used only to write the pull request comment.
+    required: true
+  api-url: { description: RedLine API address, required: false, default: "" }
+  ingest-token: { description: RedLine API token, required: false, default: "" }
+  gemini-api-key: { description: Key for the agent's model, required: false, default: "" }
+  groq-api-key: { description: Key for the judge's model, required: false, default: "" }
+  cf-account-id: { description: Cloudflare account, required: false, default: "" }
+  cf-gateway-id: { description: Cloudflare AI Gateway, required: false, default: "" }
+  cf-aig-token: { description: Cloudflare AI Gateway token, required: false, default: "" }
+  langsmith-api-key: { description: Where failed chats are sent, required: false, default: "" }
+  langsmith-project: { description: LangSmith project, required: false, default: "" }
+
+runs:
+  using: composite
+  steps:
+    # The suite, rules, limits and shop code that run come from here.
+    - name: Check out the base branch
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.pull_request.base.sha }}
+        path: redline-base
+        persist-credentials: false
+
+    # Read as data only. Nothing in this folder is executed.
+    - name: Check out the pull request
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: refs/pull/${{ github.event.pull_request.number }}/merge
+        path: redline-pr
+        persist-credentials: false
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Run the gate
+      shell: bash
+      env:
+        FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        COMMIT: ${{ github.event.pull_request.head.sha }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        REDLINE_API_URL: ${{ inputs.api-url }}
+        REDLINE_INGEST_TOKEN: ${{ inputs.ingest-token }}
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        GROQ_API_KEY: ${{ inputs.groq-api-key }}
+        CF_ACCOUNT_ID: ${{ inputs.cf-account-id }}
+        CF_GATEWAY_ID: ${{ inputs.cf-gateway-id }}
+        CF_AIG_TOKEN: ${{ inputs.cf-aig-token }}
+        LANGSMITH_API_KEY: ${{ inputs.langsmith-api-key }}
+        LANGSMITH_PROJECT: ${{ inputs.langsmith-project }}
+        PYTHONUNBUFFERED: "1"
+      run: |
+        options=(--base redline-base --pr redline-pr --number "$NUMBER" --commit "$COMMIT")
+        if [ "$FORK" = "true" ]; then options+=(--fork); fi
+        uv run --quiet --frozen --no-dev --python 3.12 --project "$GITHUB_ACTION_PATH" \
+          redline gate "${options[@]}"

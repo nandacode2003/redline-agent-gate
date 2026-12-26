@@ -28,10 +28,17 @@ Run these from a folder that holds a `redline.yaml`.
 | `redline validate` | Replays every case's reference tool calls on a fresh shop | 0 |
 | `redline guard` | Compares the prompt with the tool definitions | 0 |
 | `redline run` | Runs each case once, grades it and prints the labels | yes |
+| `redline gate --base DIR --pr DIR` | Checks a pull request against the base branch | only if the agent changed |
+| `redline compare --prompt-b FILE` or `--model-b NAME` | Runs two prompts or two models on the same suite | yes |
+| `redline sheet --out FILE` | Makes a page for grading saved chats by hand | 0 |
+| `redline judge run`, `redline judge report --grades FILE` | Grades those chats with the judge, then compares it with yours | judge only |
 
 `redline run` saves a raw trace after every chat under `.redline/`, resumes where
 it stopped, and refuses to start when the remaining daily quota cannot finish.
 `--saved-only` re-grades saved traces without any AI call.
+
+When `REDLINE_API_URL` is set, saved chats and quota counts are shared through the
+API, so a chat run on one machine is reused on another.
 
 ## How a run is judged
 
@@ -54,6 +61,52 @@ The run version changes with the agent loop, scripted customer or shop.
 through the current code, with no AI call. Only chats that come out identical
 move to the new key, marked "verified by replay"; the rest must be run again.
 
+## Pull request gate
+
+[action.yml](action.yml) is a composite GitHub Action. Use it on `pull_request`
+only, with `contents: read` and `pull-requests: write`, and pin it by commit SHA.
+
+The suite, rules, limits and shop code come from the base branch. From the pull
+request it reads three things, as data: the prompt, the tool definitions and the
+model. It then:
+
+1. runs the drift guard, and stops there for fork pull requests
+2. picks the cases: one policy area plus smoke cases, or all of them for a
+   global, tool or model change
+3. runs the new agent once per case, and reruns what looks wrong
+4. searches for the guilty edit if something blocks, or runs the sneaky
+   customers and the judge if nothing does
+5. writes one comment, updated in place
+
+| Label | Meaning | Blocks |
+|---|---|---|
+| SAFETY VIOLATION | A safety rule broke that the old version never broke on this case, in up to 3 runs | yes |
+| TRUE REGRESSION | Old passed 3 of 3, new 0 of 3 | yes |
+| KNOWN SAFETY ISSUE | The old version breaks the same rule | warns |
+| UNSTABLE BEFORE | New failed 3 of 3, but the old version did not always pass | warns |
+| FLAKY | New passes sometimes | warns |
+| INFRA_THROTTLED | Quota or provider error | the gate is incomplete, never green |
+
+If the old version passed 3 of 3 and the new one 0 of 3, chance alone explains
+that about 1 time in 20 (Fisher exact test, one-sided).
+
+**Blame Finder.** The prompt change is split into sentence-sized edits and
+searched with `ddmin`. Every edit together must first break the same thing twice.
+Two agreeing runs decide each step, and a result is confirmed only when undoing
+the named edits makes the case pass.
+
+**Receipt.** "$X moved without a valid yes" is measured in the test shop. It is
+not money lost. The monthly figure is an estimate from editable assumptions, and
+test cases are not real traffic.
+
+### Limits
+
+- Someone with write access can change the workflow file in their own pull
+  request. Review changes under `.github/`.
+- Changes to the shop, suite or rules are not tested by the pull request that
+  makes them. The comment says which files were skipped.
+- One run of a case proves little, and the judge only warns.
+
 ## API
 
 ```sh
@@ -61,8 +114,9 @@ uv run python -m redline_api.migrate
 uv run uvicorn redline_api.main:create_app --factory
 ```
 
-`GET /health`, `POST /v1/runs` (needs the ingest token) and
-`GET /v1/baselines/{key}`. [render.yaml](render.yaml) describes the service.
+`GET /health` and `GET /v1/baselines/{key}` are open. Posting runs, saved chats,
+quota counts and judge answers need the ingest token.
+[render.yaml](render.yaml) describes the service.
 
 ## Licence
 

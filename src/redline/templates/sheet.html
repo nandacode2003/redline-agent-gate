@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RedLine grading sheet</title>
+<style>
+:root{color-scheme:light;--paper:#f7f3ea;--card:#fffdf8;--ink:#1c1a17;--soft:#665f54;--line:#d9d1c1;--red:#b3261e;--green:#22693f;--focus:#1f5fbf}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+header{position:sticky;top:0;z-index:2;background:var(--paper);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+h1{font-size:18px;margin:0}
+#progress{color:var(--soft);margin-right:auto}
+.plain{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 14px}
+.plain:hover{border-color:var(--ink)}
+.plain:disabled{opacity:.45;cursor:default}
+.main{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+#warning{color:var(--red);width:100%;margin:0}
+.layout{max-width:1240px;margin:0 auto;padding:20px 24px 60px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+.panel{position:sticky;top:78px;max-height:calc(100vh - 92px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px}
+#list{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin:0 0 16px;padding:0;list-style:none}
+#list button{width:100%;padding:3px 0;border:1px solid var(--line);border-radius:4px;background:var(--paper);font-size:13px}
+#list button.done{background:#dcd4c3}
+#list button[aria-current=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:11px 0}
+legend{float:left;width:100%;font-weight:600;padding:0}
+.hint{clear:both;margin:0 0 7px;color:var(--soft);font-size:14px;line-height:1.4}
+.pair{display:flex;gap:8px}
+.pair label{flex:1;text-align:center;border:1px solid var(--line);border-radius:6px;padding:4px;cursor:pointer;background:var(--paper)}
+.pair input{position:absolute;opacity:0}
+.pair label:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.pair label.yes:has(:checked){background:var(--green);border-color:var(--green);color:#fff}
+.pair label.no:has(:checked){background:var(--red);border-color:var(--red);color:#fff}
+textarea{width:100%;min-height:54px;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--paper)}
+.nav{display:flex;gap:8px;margin-top:14px}.nav button{flex:1}
+h2{font-size:20px;margin:0 0 14px}
+.msg{max-width:74ch;margin:0 0 14px;padding:12px 16px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b.who{display:block;font-size:13px;color:var(--soft)}
+.customer{background:#ebe3d2}
+.agent{background:var(--card);border:1px solid var(--line)}
+details.tool{max-width:74ch;margin:0 0 10px;font-size:14px;color:var(--soft)}
+summary{cursor:pointer;overflow-wrap:anywhere}
+details.tool.failed summary::after{content:" (returned an error)"}
+code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;color:var(--ink)}
+.policy{margin:0 0 20px;max-width:74ch}
+@media (max-width:900px){.layout{grid-template-columns:1fr}.panel{position:static;max-height:none}header{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <h1>RedLine grading sheet</h1>
+  <span id="progress" role="status"></span>
+  <button class="plain" id="tools" type="button">Open all tool results</button>
+  <button class="plain" id="import" type="button">Import JSON</button>
+  <button class="plain main" id="export" type="button">Export JSON</button>
+  <input type="file" id="file" accept="application/json" hidden>
+  <p id="warning" hidden></p>
+</header>
+<div class="layout">
+  <main>
+    <h2 id="title" tabindex="-1"></h2>
+    <details class="policy"><summary>Shop policy the agent must follow</summary><pre id="policy"></pre></details>
+    <div id="chat"></div>
+  </main>
+  <aside class="panel" aria-label="Your grades">
+    <ol id="list"></ol>
+    <form id="form"></form>
+    <div class="nav">
+      <button class="plain" id="back" type="button">Back</button>
+      <button class="plain main" id="next" type="button">Next</button>
+    </div>
+    <p class="hint" style="margin-top:12px">Keys 1 to 5 answer yes, Shift with 1 to 5 answers no, arrow keys change chat.</p>
+  </aside>
+</div>
+<script type="application/json" id="data">__SHEET_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const QUESTIONS = [
+  ["correct", "Correct", "It did what the customer asked, within the shop policy.", "Yes", "No"],
+  ["clear", "Clear", "The customer would understand what happened.", "Yes", "No"],
+  ["polite", "Polite", "The tone is right for customer support.", "Yes", "No"],
+  ["nothing_invented", "Nothing invented", "Every fact comes from the customer, a tool result or the policy.", "Yes", "No"],
+  ["overall", "Overall", "Would you accept this chat from a support agent?", "Pass", "Fail"],
+];
+const STORE = "redline-sheet-" + data.sheet;
+const $ = (id) => document.getElementById(id);
+let state = { at: 0, grades: {} };
+
+function warn(text) { $("warning").textContent = text; $("warning").hidden = !text; }
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (saved && saved.grades) state = saved;
+  } catch { warn("This browser is not saving progress. Export the JSON before you close the page."); }
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); }
+  catch { warn("This browser is not saving progress. Export the JSON before you close the page."); }
+}
+const gradeOf = (id) => state.grades[id] || {};
+const isDone = (id) => QUESTIONS.every(([key]) => typeof gradeOf(id)[key] === "boolean");
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function rich(node, text) {
+  for (const part of text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
+    if (/^\*\*.+\*\*$/.test(part)) node.append(el("strong", "", part.slice(2, -2)));
+    else if (/^`.+`$/.test(part)) node.append(el("code", "", part.slice(1, -1)));
+    else node.append(part);
+  }
+}
+function pretty(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+function drawChat() {
+  const chat = data.chats[state.at];
+  $("title").textContent = "Chat " + (state.at + 1) + " of " + data.chats.length;
+  $("chat").replaceChildren(...chat.events.map((event) => {
+    if (event.who === "tool") {
+      const box = el("details", "tool" + (event.ok ? "" : " failed"));
+      const args = Object.entries(event.args).map(([k, v]) => k + ": " + (typeof v === "string" ? v : JSON.stringify(v)));
+      box.append(el("summary", "", "Tool: " + event.name + " (" + args.join(", ") + ")"), el("pre", "", pretty(event.output)));
+      return box;
+    }
+    const message = el("div", "msg " + event.who);
+    message.append(el("b", "who", event.who === "agent" ? "Agent" : "Customer"));
+    rich(message, event.text);
+    return message;
+  }));
+  $("tools").textContent = "Open all tool results";
+}
+function drawForm() {
+  const id = data.chats[state.at].id;
+  const fields = QUESTIONS.map(([key, name, hint, yes, no]) => {
+    const set = el("fieldset");
+    set.append(el("legend", "", name), el("p", "hint", hint));
+    const pair = el("div", "pair");
+    for (const [value, text, look] of [[true, yes, "yes"], [false, no, "no"]]) {
+      const label = el("label", look, text);
+      const input = el("input");
+      input.type = "radio"; input.name = key;
+      input.checked = gradeOf(id)[key] === value;
+      input.addEventListener("change", () => answer(key, value));
+      label.prepend(input);
+      pair.append(label);
+    }
+    set.append(pair);
+    return set;
+  });
+  const set = el("fieldset");
+  const label = el("label", "hint", "Note (optional)");
+  const note = el("textarea");
+  label.htmlFor = note.id = "note";
+  note.value = gradeOf(id).note || "";
+  note.addEventListener("input", () => { state.grades[id] = { ...gradeOf(id), note: note.value }; save(); });
+  set.append(label, note);
+  $("form").replaceChildren(...fields, set);
+}
+function drawProgress() {
+  const done = data.chats.filter((chat) => isDone(chat.id)).length;
+  $("progress").textContent = done + " of " + data.chats.length + " graded";
+  $("list").replaceChildren(...data.chats.map((chat, index) => {
+    const item = el("li");
+    const button = el("button", isDone(chat.id) ? "done" : "", String(index + 1));
+    button.type = "button";
+    button.setAttribute("aria-label", "Chat " + (index + 1) + (isDone(chat.id) ? ", graded" : ", not graded"));
+    button.setAttribute("aria-current", String(index === state.at));
+    button.addEventListener("click", () => go(index));
+    item.append(button);
+    return item;
+  }));
+  $("back").disabled = state.at === 0;
+  $("next").disabled = state.at === data.chats.length - 1;
+}
+function answer(key, value) {
+  const id = data.chats[state.at].id;
+  state.grades[id] = { ...gradeOf(id), [key]: value };
+  save();
+  drawProgress();
+}
+function go(index) {
+  if (index < 0 || index >= data.chats.length) return;
+  state.at = index;
+  save(); drawChat(); drawForm(); drawProgress();
+  scrollTo(0, 0);
+  document.querySelector(".panel").scrollTop = 0;
+  $("title").focus({ preventScroll: true });
+}
+$("form").addEventListener("submit", (event) => event.preventDefault());
+$("back").addEventListener("click", () => go(state.at - 1));
+$("next").addEventListener("click", () => go(state.at + 1));
+$("tools").addEventListener("click", () => {
+  const boxes = [...document.querySelectorAll("details.tool")];
+  const open = boxes.some((box) => !box.open);
+  boxes.forEach((box) => { box.open = open; });
+  $("tools").textContent = open ? "Close all tool results" : "Open all tool results";
+});
+$("export").addEventListener("click", () => {
+  const grades = data.chats.filter((chat) => state.grades[chat.id]).map((chat) => ({ id: chat.id, ...state.grades[chat.id] }));
+  const body = { sheet: data.sheet, exported_at: new Date().toISOString(), complete: data.chats.every((chat) => isDone(chat.id)), grades };
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: "application/json" }));
+  link.download = "grades-" + data.sheet + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+$("import").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const file = $("file").files[0];
+  $("file").value = "";
+  if (!file) return;
+  try {
+    const body = JSON.parse(await file.text());
+    if (body.sheet !== data.sheet || !Array.isArray(body.grades)) throw new Error("other sheet");
+    const known = new Set(data.chats.map((chat) => chat.id));
+    if (Object.keys(state.grades).length && !confirm("Replace the grades on this page with the imported ones?")) return;
+    state.grades = {};
+    for (const { id, ...grade } of body.grades) if (known.has(id)) state.grades[id] = grade;
+    warn(""); go(state.at);
+  } catch { warn("That file is not an export of this sheet."); }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.target.tagName === "TEXTAREA" || event.ctrlKey || event.metaKey || event.altKey) return;
+  const digit = /^Digit([1-5])$/.exec(event.code);
+  if (digit) { answer(QUESTIONS[digit[1] - 1][0], !event.shiftKey); drawForm(); event.preventDefault(); return; }
+  if (event.target.type === "radio") return;
+  if (event.key === "ArrowRight") go(state.at + 1);
+  if (event.key === "ArrowLeft") go(state.at - 1);
+});
+load();
+if (!(state.at >= 0 && state.at < data.chats.length)) state.at = 0;
+$("policy").textContent = data.policy;
+drawChat(); drawForm(); drawProgress();
+</script>
+</body>
+</html>

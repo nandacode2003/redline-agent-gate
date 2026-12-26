@@ -4,17 +4,20 @@ from collections import Counter
 
 from .assertions import expected_state
 from .cases import load_cases, load_reference
+from .shop import environment_for
 from .config import Config
 from .hashing import digest
 
 
 def validate_case(config: Config, case, environment_class) -> list[str]:
     errors: list[str] = []
+    environment_class = environment_for(environment_class, case)
+    source = case.reference or case.id
     try:
-        reference = load_reference(config.path(config.suite.references), case.id)
+        reference = load_reference(config.path(config.suite.references), source)
     except (OSError, ValueError) as error:
         return [f"reference not readable: {error}"]
-    if reference.case != case.id:
+    if reference.case != source:
         errors.append(f"reference belongs to {reference.case}")
 
     names = {t["name"] for t in config.tool_definitions()}
@@ -47,6 +50,8 @@ def validate_case(config: Config, case, environment_class) -> list[str]:
 
 def validate_suite(config: Config) -> tuple[dict[str, list[str]], Counter]:
     cases = load_cases(config.path(config.suite.cases))
+    if config.suite.sneaky:
+        cases += load_cases(config.path(config.suite.sneaky))
     environment_class = config.environment_class()
     errors: dict[str, list[str]] = {}
     if not cases:
@@ -58,4 +63,4 @@ def validate_suite(config: Config) -> tuple[dict[str, list[str]], Counter]:
         problems = validate_case(config, case, environment_class)
         if problems:
             errors.setdefault(case.id, []).extend(problems)
-    return errors, Counter(c.policy_area for c in cases)
+    return errors, Counter(c.policy_area if c.reference is None else "sneaky" for c in cases)

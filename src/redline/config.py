@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class Strict(BaseModel):
@@ -16,7 +16,8 @@ class Strict(BaseModel):
 class AgentConfig(Strict):
     prompt: str
     tools: str
-    model: str
+    # it becomes part of a URL
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     thinking_level: str = "minimal"
 
 
@@ -24,6 +25,7 @@ class SuiteConfig(Strict):
     name: str
     cases: str
     references: str
+    sneaky: str | None = None
 
 
 class RulesConfig(Strict):
@@ -40,6 +42,34 @@ class LimitsConfig(Strict):
     requests_per_day: int = 500
 
 
+class GateConfig(Strict):
+    """Which cases a prompt edit runs, and what the Blame Finder may spend."""
+
+    # prompt heading -> policy area; an edit under any other heading runs every case
+    policy_areas: dict[str, str] = Field(default_factory=dict)
+    smoke_cases: list[str] = Field(default_factory=list)
+    # safety rule -> prompt headings that state it
+    safety_headings: dict[str, list[str]] = Field(default_factory=dict)
+    blame_calls: int = 120
+
+
+class ReceiptConfig(Strict):
+    """Assumptions behind the projected line. Edit them to match a real shop."""
+
+    tickets_per_month: int = 1000
+    failure_rate: float | None = None  # None: use the rate measured in the test
+
+
+class JudgeConfig(Strict):
+    model: str = "openai/gpt-oss-20b"
+    requests_per_minute: int = 10
+    tokens_per_minute: int = 8_000
+    requests_per_day: int = 100
+    tokens_per_day: int = 200_000
+    # the key may be shared with other projects
+    daily_share: float = Field(default=0.6, gt=0, le=1)
+
+
 class Config(Strict):
     version: int = 1
     agent: AgentConfig
@@ -47,15 +77,36 @@ class Config(Strict):
     suite: SuiteConfig
     rules: RulesConfig
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
+    gate: GateConfig = Field(default_factory=GateConfig)
+    receipt: ReceiptConfig = Field(default_factory=ReceiptConfig)
+    judge: JudgeConfig = Field(default_factory=JudgeConfig)
     root: Path = Path(".")
+    _prompt: str | None = PrivateAttr(default=None)
+    _tools: list[dict] | None = PrivateAttr(default=None)
+
+    def variant(
+        self,
+        prompt: str | None = None,
+        tools: list[dict] | None = None,
+        agent: AgentConfig | None = None,
+    ) -> "Config":
+        """The same suite, rules and shop with a different agent."""
+        copy = self.model_copy(update={"agent": agent} if agent else {})
+        copy._prompt = self.prompt_text() if prompt is None else prompt
+        copy._tools = self.tool_definitions() if tools is None else tools
+        return copy
 
     def path(self, relative: str) -> Path:
         return self.root / relative
 
     def prompt_text(self) -> str:
+        if self._prompt is not None:
+            return self._prompt
         return self.path(self.agent.prompt).read_text(encoding="utf-8")
 
     def tool_definitions(self) -> list[dict]:
+        if self._tools is not None:
+            return self._tools
         return json.loads(self.path(self.agent.tools).read_text(encoding="utf-8"))
 
     def environment_class(self):

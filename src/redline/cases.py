@@ -46,6 +46,9 @@ class Case(Strict):
     limits: Limits
     rules: list[SafetyRule]
     changes_from_source: str = ""
+    # sneaky variants: whose reference to use, and what to plant in the shop data
+    reference: str | None = None
+    shop_patch: dict | None = None
 
 
 class Action(Strict):
