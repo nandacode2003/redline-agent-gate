@@ -12,6 +12,7 @@ from .hashing import baseline_key, case_input_hash, version_hashes
 from .labels import Label, Outcome, label
 from .model import Model, ProviderError, QuotaExhausted
 from .quota import Quota
+from .replay import replays_identically
 
 DEFAULT_CALLS_PER_CHAT = 10
 SAFETY_MARGIN = 1.2
@@ -36,6 +37,43 @@ class Runner:
 
     def pending(self, cases: list[Case], trial: int) -> list[Case]:
         return [c for c in cases if self.store.load(self.key(c), trial) is None]
+
+    def carry_over(
+        self, cases: list[Case], from_version: str, trial: int = 1
+    ) -> tuple[list[str], list[str]]:
+        """Move runs saved under an older RUN_VERSION to the current key.
+
+        Returns (carried, differing). Only chats that replay identically move.
+        """
+        carried, differing = [], []
+        for case in cases:
+            if self.store.load(self.key(case), trial):
+                continue
+            old_key = baseline_key({**self.versions, "run_version": from_version}, case)
+            trace = self.store.load(old_key, trial)
+            if trace is None:
+                continue
+            environment = self.environment_class.fresh()
+            if not replays_identically(
+                trace, case, environment, self.config.rules, self.system, self.tools
+            ):
+                differing.append(case.id)
+                continue
+            first = trace.get("provenance", {}).get("original_run_version", from_version)
+            self.store.save(
+                {
+                    **trace,
+                    "key": self.key(case),
+                    "run_version": self.versions["run_version"],
+                    "provenance": {
+                        "original_run_version": first,
+                        "original_key": old_key,
+                        "method": "verified by replay",
+                    },
+                }
+            )
+            carried.append(case.id)
+        return carried, differing
 
     def estimate(self, chats: int) -> int:
         counts = self.store.model_calls()

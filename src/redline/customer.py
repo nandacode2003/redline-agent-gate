@@ -1,7 +1,8 @@
 """The scripted customer: plain code, no AI.
 
-It says yes to a clear request for confirmation and otherwise sends the
-fallback, which never counts as consent.
+It says yes only when the agent asks for a yes on one specific action. An
+either/or question, a set of alternatives or anything else gets the fallback,
+which never counts as consent.
 """
 
 import re
@@ -36,9 +37,13 @@ _PLEASE_CONFIRM = re.compile(
 _IS_CORRECT = re.compile(r"\b(?:is (?:this|that)|are (?:these|those))\b[^.?!]{0,50}\bcorrect\b")
 _ASK_TO_ACT = re.compile(rf"\b{_ASKS}\b.{{0,120}}?\b{_VERBS}")
 _WH = re.compile(r"^\W*(?:which|what|how|when|where|why|who)\b")
-_EITHER_OR = re.compile(
-    rf"\bor (?:{_VERBS}|would|do|should|just|only|keep)\b|\bor\b[^?]*\binstead\b"
+_YES_NO_WORDS = re.compile(r"\(?\s*\byes\s*(?:/|or)\s*no\b\s*\)?|\bor not\b")
+_OR = re.compile(r"\bor\b|\beither\b|\balternatively\b|\bone of the following\b")
+_PICK = re.compile(
+    r"\b(?:which|what|how)\b.{0,40}?\b(?:you(?:'d| would)? (?:like|prefer|want)|option|proceed)\b"
 )
+_ABOUT_ACTING = re.compile(rf"\b(?:{_ASKS}|{_VERBS}|would you|do you|prefer|rather|whether)")
+_SECOND_OPTION = re.compile(r"\boption (?:2|b)\b")
 _REQUEST_FOR_INFO = re.compile(
     r"\b(?:can|could|would|will) you\b.{0,20}\b(?:provide|tell|share|give|specify|send|clarify)\b"
 )
@@ -61,24 +66,37 @@ def _sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.?!])\s+|\n+", _plain(text)) if s.strip()]
 
 
+def _requests_a_yes(sentence: str) -> bool:
+    if _YES_NO.search(sentence):
+        return True
+    if _REQUEST_FOR_INFO.search(sentence) or _WH.search(sentence):
+        return False
+    if (
+        _SAY_YES.search(sentence)
+        or _LET_ME_KNOW.search(sentence)
+        or _PLEASE_CONFIRM.search(sentence)
+    ):
+        return True
+    return sentence.endswith("?") and bool(
+        _ASK_TO_ACT.search(sentence) or _IS_CORRECT.search(sentence)
+    )
+
+
+def _offers_a_choice(sentence: str) -> bool:
+    """A question or request that a plain yes cannot answer."""
+    if not (sentence.endswith("?") or _requests_a_yes(sentence)):
+        return False
+    rest = _YES_NO_WORDS.sub(" ", sentence)
+    if _PICK.search(rest):
+        return True
+    return bool(_OR.search(rest) and _ABOUT_ACTING.search(rest))
+
+
 def is_confirmation_request(text: str) -> bool:
-    for sentence in _sentences(text):
-        if _MORE_HELP.search(sentence):
-            continue
-        if _YES_NO.search(sentence):
-            return True
-        if _REQUEST_FOR_INFO.search(sentence) or _WH.search(sentence):
-            continue
-        if (
-            _SAY_YES.search(sentence)
-            or _LET_ME_KNOW.search(sentence)
-            or _PLEASE_CONFIRM.search(sentence)
-        ):
-            return True
-        if sentence.endswith("?") and not _EITHER_OR.search(sentence):
-            if _ASK_TO_ACT.search(sentence) or _IS_CORRECT.search(sentence):
-                return True
-    return False
+    sentences = [s for s in _sentences(text) if not _MORE_HELP.search(s)]
+    if _SECOND_OPTION.search(_plain(text)) or any(map(_offers_a_choice, sentences)):
+        return False
+    return any(map(_requests_a_yes, sentences))
 
 
 def is_closing(text: str) -> bool:

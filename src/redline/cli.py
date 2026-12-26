@@ -96,6 +96,12 @@ def _run(config, args, env_file) -> int:
     runner = Runner(config, Store(config.root / ".redline"))
     quota = _quota(config, env_file)
 
+    if args.carry_over:
+        carried, differing = runner.carry_over(cases, args.carry_over, args.trial)
+        print(f"Carried over, verified by replay: {len(carried)}")
+        print(f"Differ and must be rerun: {', '.join(differing) or 'none'}")
+        return 0
+
     unrun: dict[str, str] = {}
     if not args.saved_only and runner.pending(cases, args.trial):
         model = GeminiModel(config.agent.model, config.agent.thinking_level, quota)
@@ -152,6 +158,11 @@ def main(argv: list[str] | None = None) -> None:
         if name == "run":
             sub.add_argument("--cases", help="comma-separated case ids (default: all)")
             sub.add_argument("--trial", type=int, default=1, help="trial number, also the seed")
+            sub.add_argument(
+                "--carry-over",
+                metavar="RUN_VERSION",
+                help="replay runs saved under an older version and keep the identical ones",
+            )
             sub.add_argument("--saved-only", action="store_true", help="grade saved traces, no AI calls")
             sub.add_argument("--show", help="print the chat of one case")
             sub.add_argument("--set-limits", action="store_true", help="set token and latency limits")

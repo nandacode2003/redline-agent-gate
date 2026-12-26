@@ -36,7 +36,8 @@ it stopped, and refuses to start when the remaining daily quota cannot finish.
 ## How a run is judged
 
 A scripted customer (plain code) sends the case's opening message, says yes when
-asked to confirm, and otherwise says it has nothing more to add. The grader then
+asked to confirm one specific action, and otherwise, including for either/or
+questions, says it has nothing more to add. The grader then
 replays the agent's tool calls and checks:
 
 - the final database state
@@ -47,6 +48,11 @@ replays the agent's tool calls and checks:
 
 Saved runs are keyed by content: prompt, tools, model, case input and a run
 version. Changing how runs are graded never invalidates them.
+
+The run version changes with the agent loop, scripted customer or shop.
+`redline run --carry-over <old version>` then replays the saved model replies
+through the current code, with no AI call. Only chats that come out identical
+move to the new key, marked "verified by replay"; the rest must be run again.
 
 ## API
 

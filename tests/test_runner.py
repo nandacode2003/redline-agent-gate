@@ -85,3 +85,25 @@ def test_write_limits(suite):
     write_limits(path, 1234, 4.2)
     limits = load_cases(config.path("cases"))[0].limits
     assert (limits.max_total_tokens, limits.max_latency_s) == (1700, 9)
+
+
+def test_carry_over_keeps_only_chats_that_replay_identically(suite):
+    _, cases, runner, quota = suite
+    runner.versions["run_version"] = "old"
+    runner.run(cases, FakeModel(*GOOD, *GOOD, *GOOD), quota, progress=quiet)
+
+    changed = runner.store.load(runner.key(cases[1]), 1)
+    reply = next(e for e in changed["events"] if e.get("kind") == "confirm")
+    reply.update(kind="fallback", text="That is everything I know.")
+    runner.store.save(changed)
+    longer = runner.store.load(runner.key(cases[2]), 1)
+    longer["events"] = longer["events"][:-1]
+    runner.store.save(longer)
+
+    runner.versions["run_version"] = "new"
+    assert runner.carry_over(cases, "old") == (["case-1"], ["case-2", "case-3"])
+    moved = runner.store.load(runner.key(cases[0]), 1)
+    assert moved["run_version"] == "new"
+    assert moved["provenance"]["original_run_version"] == "old"
+    assert moved["provenance"]["method"] == "verified by replay"
+    assert [c.id for c in runner.pending(cases, 1)] == ["case-2", "case-3"]
