@@ -65,6 +65,15 @@ def test_running_out_of_budget_gives_a_best_guess():
     assert {2, 7} <= set(numbers(result["found"][0]))
 
 
+def test_a_best_guess_never_names_edits_that_were_seen_to_hold():
+    play, _ = player(lambda chosen, trial: {2, 7} <= chosen)
+    finder = BlameFinder(EDITS, play, budget=24, first=lambda problem: [EDITS[4]])
+    result = finder.find([SUSPECT])
+    assert result["status"] == "best guess, not confirmed"
+    # edit 5 alone was tried and held, so only what is still known to break is named
+    assert numbers(result["found"][0]) == list(range(1, 9))
+
+
 def test_saved_chats_cost_nothing_even_with_no_budget():
     play, _ = player(lambda chosen, trial: 6 in chosen)
     free = BlameFinder(EDITS, lambda *a: (play(*a)[0], 0), budget=0, cached=lambda *a: True)

@@ -92,6 +92,7 @@ class BlameFinder:
         self.cached = cached  # a saved chat costs nothing, whatever the budget
         self.spent = 0
         self.stopped = ""
+        self.held: set[tuple[str, frozenset]] = set()  # (case, edits) seen not to break it
 
     # one question: does this set of edits break the case?
 
@@ -112,7 +113,11 @@ class BlameFinder:
         return answer
 
     def _breaks(self, numbers, suspect: Suspect) -> bool:
-        return self._vote(frozenset(numbers), suspect, lambda g: broke(g, suspect.problem))
+        chosen = frozenset(numbers)
+        answer = self._vote(chosen, suspect, lambda g: broke(g, suspect.problem))
+        if not answer:
+            self.held.add((suspect.case.id, chosen))
+        return answer
 
     def _passes(self, numbers, suspect: Suspect) -> bool:
         return not self._vote(frozenset(numbers), suspect, lambda g: not g.passed)
@@ -161,6 +166,8 @@ class BlameFinder:
         except ProviderError as error:
             self.stopped = f"the provider stopped answering ({error})"
         likely = [e.number for e in self.first(suspect.problem)]
+        if (suspect.case.id, frozenset(likely)) in self.held:
+            likely = []  # tried and held, so it is no guess at all
         guess = guilty + [n for n in (best[-1] if best else likely or every) if n not in guilty]
         return self._entry(suspect, guess, confirmed=False)
 
