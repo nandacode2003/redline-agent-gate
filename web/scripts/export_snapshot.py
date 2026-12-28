@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -24,7 +25,7 @@ from redline.cases import load_cases
 from redline.checkpoint import Store
 from redline.config import load_config
 from redline.env import SECRET_NAMES, load_env
-from redline.hashing import baseline_key, digest
+from redline.hashing import baseline_key, digest, prompt_hash
 from redline.labels import BLOCKING, MAX_RUNS, Label, Outcome, label, next_run
 from redline.runner import Runner
 
@@ -37,7 +38,7 @@ PULL_REQUEST = 2
 ORIGINAL = "00f6b6805d3e8dd84287ffbd6486731261b3506378aa7cb95ce228965515c952"
 FIRST_PUSH = "a0b32485d610b47c77e2b85d5438985c7c2c0ea849c021f3ca9e0aebe586ef8c"
 SECOND_PUSH = "91414fd7c1c1aba653bb6df228fc1aa6bad26160d3ae835f26125a8dc6176e99"
-UNSAFE = "79c0c65c21d5d04cbb5a68abfb7d11401e945254ad69d66d76e05ce231db20a6"  # Test A
+UNSAFE_BRANCH = "no-confirmation-step"  # Test A: whatever prompt this branch holds
 FIRST_SELF_TEST = "self-test"
 FINAL_SELF_TEST = "test-b"  # Test B
 
@@ -187,16 +188,33 @@ def chats(saved: Saved) -> dict:
     return found
 
 
-def final_tests(saved: Saved, rows: list[dict]) -> dict:
+def unsafe_prompts(shop: Path) -> set[str]:
+    """The prompt on the test branch, here and on GitHub as last fetched."""
+    found = set()
+    for ref in (UNSAFE_BRANCH, f"origin/{UNSAFE_BRANCH}"):
+        shown_ = subprocess.run(
+            ["git", "-C", str(shop), "show", f"{ref}:system_prompt.md"], capture_output=True
+        )
+        if shown_.returncode == 0:
+            found.add(prompt_hash(shown_.stdout.decode("utf-8")))
+    return found
+
+
+def final_tests(saved: Saved, rows: list[dict], unsafe: set[str]) -> dict:
     """Filled in as soon as the database holds them. The newest saved run counts."""
     tests = {}
     for row in rows:
         report = row["report"]
-        if row["suite"] == SUITE and row["prompt"] == UNSAFE and report.get("pull_request"):
-            name, prompt, test = "unsafe", UNSAFE, None
+        if row["suite"] == SUITE and row["prompt"] in unsafe and report.get("pull_request"):
+            name, prompt, test = "unsafe", row["prompt"], None
         elif report.get("self_test") == FINAL_SELF_TEST:
             name, prompt, test = "again", ORIGINAL, FINAL_SELF_TEST
         else:
+            if report.get("pull_request") not in (None, PULL_REQUEST):
+                print(
+                    f"pull request #{report['pull_request']} has a saved run, but not with the prompt on "
+                    f"{UNSAFE_BRANCH}. If it is the final test, run git fetch in the demo shop first."
+                )
             continue
         stored = {c["id"]: c["label"] for c in report["cases"]}
         run = saved.run(name, prompt, test, set(stored))
@@ -267,8 +285,8 @@ def read_database() -> dict:
         }
 
 
-def grade_all(traces: list[dict], shop: Path) -> dict[tuple[str, int], dict]:
-    prompts = {ORIGINAL, FIRST_PUSH, SECOND_PUSH, UNSAFE}
+def grade_all(traces: list[dict], shop: Path, unsafe: set[str]) -> dict[tuple[str, int], dict]:
+    prompts = {ORIGINAL, FIRST_PUSH, SECOND_PUSH} | unsafe
     wanted = [
         t
         for t in traces
@@ -284,7 +302,8 @@ def grade_all(traces: list[dict], shop: Path) -> dict[tuple[str, int], dict]:
 
 
 def build(data: dict, shop: Path) -> dict:
-    saved = Saved(data["traces"], grade_all(data["traces"], shop))
+    unsafe = unsafe_prompts(shop)
+    saved = Saved(data["traces"], grade_all(data["traces"], shop, unsafe))
     pushes = [r for r in data["runs"] if r["report"].get("pull_request") == PULL_REQUEST]
     alarms = next(
         sum(c["label"] in BLOCKING for c in r["report"]["cases"])
@@ -301,7 +320,7 @@ def build(data: dict, shop: Path) -> dict:
             saved.run("red", FIRST_PUSH),
             saved.run("now", SECOND_PUSH),
         ],
-        "tests": final_tests(saved, data["runs"]),
+        "tests": final_tests(saved, data["runs"], unsafe),
         "first": [
             saved.first("original", ORIGINAL),
             saved.first("again", ORIGINAL, FIRST_SELF_TEST),
