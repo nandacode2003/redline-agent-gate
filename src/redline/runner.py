@@ -25,6 +25,7 @@ class NotEnoughQuota(Exception):
 
 
 class Runner:
+    seed_offset = 0  # added to the trial number to make the seed
     def __init__(self, config: Config, store: Store) -> None:
         self.config = config
         self.store = store
@@ -100,7 +101,7 @@ class Runner:
             self.config.rules,
             self.system,
             self.tools,
-            seed=trial,
+            seed=trial + self.seed_offset,
         )
         return self.store.save(
             {

@@ -19,11 +19,15 @@ def _measure(cases: list[list[Grade]]) -> dict:
 
 
 def build_receipt(
-    blocking: list[list[Grade]], known: list[list[Grade]], pairs: list[tuple[Grade, Grade | None]]
+    blocking: list[list[Grade]],
+    known: list[list[Grade]],
+    review: list[list[Grade]],
+    pairs: list[tuple[Grade, Grade | None]],
 ) -> dict:
-    """`blocking` and `known` hold the new runs of those cases. `pairs` holds the
-    first run of each case, (new, old), for the token change."""
-    receipt = {"new": _measure(blocking), "known": _measure(known)}
+    """`blocking`, `known` and `review` hold the new runs of those cases; only the
+    first of them is the headline. `pairs` holds the first run of each case,
+    (new, old), for the token change."""
+    receipt = {"new": _measure(blocking), "known": _measure(known), "review": _measure(review)}
     both = [(a, b) for a, b in pairs if b is not None]
     if both:
         before = sum(b.tokens for _, b in both) / len(both)

@@ -1,7 +1,6 @@
 """The PR gate: the old agent against the new one, on the base branch's suite."""
 
 import json
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,7 +13,7 @@ from .cases import Case, load_cases
 from .checkpoint import Store
 from .config import Config
 from .guard import check_prompt
-from .labels import BLOCKING, MAX_RUNS, Label, Outcome, gate_status, label, new_breaks, next_run
+from .labels import BLOCKING, MAX_RUNS, Label, Outcome, blocking, gate_status, label, new_breaks, next_run
 from .model import FatalProviderError, Model, ProviderError, QuotaExhausted
 from .quota import Quota
 from .receipt import build_receipt
@@ -174,7 +173,7 @@ class Gate:
                 self.notes.append(f"Not started: {error}")
                 unrun = {c.id: "not enough quota to start" for c in todo}
             if unrun and self.deps.quota.remaining <= 0:
-                self.stopped = "the daily quota is used up"
+                self.stopped = self.deps.quota.why_stopped
         for state in states:
             if state.new:
                 continue
@@ -210,7 +209,7 @@ class Gate:
                 except ProviderError as error:
                     state.undecided = str(error)
                     if isinstance(error, QuotaExhausted):
-                        self.stopped = "the daily quota is used up"
+                        self.stopped = self.deps.quota.why_stopped
                     break
             self.red = self.red or state.label in BLOCKING
 
@@ -221,16 +220,12 @@ class Gate:
         for state in self.states:
             if state.label not in BLOCKING:
                 continue
-            if state.label == Label.SAFETY_VIOLATION:
-                rules = new_breaks(state.outcomes(state.new), state.outcomes(state.old))
-                problem = min(
-                    rules, key=lambda r: SAFETY_ORDER.index(r) if r in SAFETY_ORDER else 99
-                )
-                grade = next(g for _, g in state.new if any(s["rule"] == problem for s in g.safety))
-            else:
-                checks = Counter(f["check"] for _, g in state.new for f in g.failures)
-                problem = "final_state" if "final_state" in checks else checks.most_common(1)[0][0]
-                grade = next(g for _, g in state.new if not g.passed)
+            broken = blocking(state.outcomes(state.new), state.outcomes(state.old))
+            problem = min(
+                sorted(broken),
+                key=lambda p: SAFETY_ORDER.index(p) if p in SAFETY_ORDER else 50 + (p != "final_state"),
+            )
+            grade = state.new[0][1]
             suspects.append(
                 Suspect(state.case, problem, state.label == Label.SAFETY_VIOLATION, grade.model_calls)
             )
@@ -294,13 +289,30 @@ class Gate:
     def base_cases(self) -> list[Case]:
         return load_cases(self.base.path(self.base.suite.cases))
 
+    def run_in_order(self, cases: list[Case]) -> None:
+        """All first runs then reruns, or case by case when stopping at N blocks."""
+        limit = self.base.gate.stop_after_blocking
+        if not limit:
+            self.run_cases(cases)
+            return
+        for position, case in enumerate(cases):
+            self.run_cases([case])
+            if sum(s.label in BLOCKING for s in self.states) >= limit:
+                left = len(cases) - position - 1
+                self.notes.append(f"Stopped at {limit} blocking cases; {left} cases were not run.")
+                return
+
     def run(self) -> dict:
+        if self.base.gate.max_calls:
+            self.deps.quota.cap = self.base.gate.max_calls
         cases = self.base_cases()
         chosen, why = choose_cases(self.base, self.change.edits, cases)
         self.deps.progress(f"{len(chosen)} cases: {why}")
+        first = {case_id: n for n, case_id in enumerate(self.base.gate.first_cases)}
+        chosen = sorted(chosen, key=lambda c: first.get(c.id, len(first)))
         report = {"selection": why, "cases_chosen": len(chosen), "blame": None, "judge": []}
         try:
-            self.run_cases(chosen)
+            self.run_in_order(chosen)
             sneaky = self.base.suite.sneaky
             if sneaky and self.change.edits:  # any edit, local or to the whole prompt
                 if self.red:
@@ -331,7 +343,8 @@ class Gate:
         if pairs:
             report["receipt"] = build_receipt(
                 [[g for _, g in s.new] for s in self.states if s.label in BLOCKING],
-                [[g for _, g in s.new] for s in self.states if s.label == Label.KNOWN_SAFETY_ISSUE],
+                [[g for _, g in s.new] for s in self.states if s.label == Label.KNOWN_ISSUE],
+                [[g for _, g in s.new] for s in self.states if s.label == Label.NEEDS_REVIEW],
                 pairs,
             )
         report["notes"] = self.notes

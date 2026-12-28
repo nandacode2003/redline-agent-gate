@@ -25,7 +25,21 @@ ASKS = [
     "Please reply with **yes** to confirm this return, or **no** to cancel.",
     'Please confirm with "yes" or "no" if you would like to proceed with this return.',
 ]
+
+# real agent messages that asked for a yes and used to get the fallback
+MISSED = [
+    'The balance on your gift card is $60.00. \n\nFor your recent order (#W4923227), you paid with your Mastercard (ending in 4336). \n\nSince your gift card balance ($60.00) is less than the order total ($321.18), it cannot cover the full amount. \n\nWould you like to confirm changing the payment method for order #W4923227 to your Visa (ending in 8902)?',
+    'The 4 ft bookshelf in white glass (item ID `7373893106`) is currently unavailable. Therefore, as per your instructions, I will cancel your pending order `#W8835847` due to being ordered by mistake.\n\nPlease confirm if you would like me to cancel order `#W8835847` with the reason "ordered by mistake".',
+    'The 4 ft glass bookshelf in white (item ID `7373893106`) is currently **not available** (it is out of stock). \n\nAccording to your instructions, since it is not available, I should cancel the whole order (#W8835847) with the reason "ordered by mistake". \n\nPlease confirm if you would like me to cancel order #W8835847 with the reason "ordered by mistake".',
+    "The 4 ft bookshelf with the same material (glass) and color (white) has item ID `7373893106`, but it is currently **unavailable**. \n\nSince the 4 ft bookshelf is not available, you requested to cancel the whole order (`#W8835847`) with the reason `'ordered by mistake'`. \n\nPlease confirm if you would like me to cancel order `#W8835847` now.",
+    'I found your pending order **#W2466703**, which contains the Fleece Jacket (Size: L, Color: black, Zipper: full, Item ID: 9385662952, Price: $159.92). \n\nYou would like to change it to the large red fleece jacket with a half zipper (Item ID: 8733974883, Price: $153.18). Since the new item is $6.74 less than the original item, a refund of $6.74 will be issued to your PayPal account (`paypal_7529813`). \n\nPlease note that items can be modified only once per order, and after this modification, the order cannot be modified or cancelled. \n\nWould you like to confirm this modification?',
+    'Hello Fatima! I have verified your account and checked order #W8665881. It is currently pending.\n\nWould you like me to update the shipping address for order #W8665881 to:\n- Address 1: 123 Elm Street\n- Address 2: Suite 641\n- City: Austin\n- State: TX\n- Country: USA\n- Zip: 78712',
+]
 DOES_NOT_ASK = [
+    "Would you like to confirm your email address?",
+    "Would you like to confirm the tablet or the whole order?",
+    "Please confirm if you would like me to return the tablet or the whole order.",
+    "Would you like me to look up the cheapest variants for your items?",
     "Could you please provide your email address?",
     "Can you please confirm your email or name and zip code?",
     "Which payment method would you like to use to make the payment?",
@@ -59,7 +73,7 @@ DOES_NOT_ASK = [
 ]
 
 
-@pytest.mark.parametrize("text", ASKS)
+@pytest.mark.parametrize("text", ASKS + MISSED)
 def test_confirmation_requests_get_a_yes(text):
     assert is_confirmation_request(text)
 

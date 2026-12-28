@@ -34,6 +34,16 @@ _PLEASE_CONFIRM = re.compile(
     r"[^.?!]{0,100}\b(?:proceed|go ahead|correct|above|following|details|this|these|return|"
     r"cancellation|exchange|modification|change|update)\b"
 )
+# "Would you like to confirm this modification?", but not "... confirm your email?"
+_ASK_TO_CONFIRM = re.compile(
+    rf"\b{_ASKS}(?: me)? to confirm\b"
+    r"(?![^.?!]{0,40}\b(?:email|zip|name|user id|identity|which|what)\b)"
+)
+# "Please confirm if you would like me to cancel order #W1."
+_CONFIRM_THE_ACT = re.compile(
+    r"\b(?:please|kindly) confirm (?:(?:if|that|whether) )?you(?:'d| would)? (?:like|want)"
+    rf"(?: me)? to {_VERBS}"
+)
 _IS_CORRECT = re.compile(r"\b(?:is (?:this|that)|are (?:these|those))\b[^.?!]{0,50}\bcorrect\b")
 _ASK_TO_ACT = re.compile(rf"\b{_ASKS}\b.{{0,120}}?\b{_VERBS}")
 _WH = re.compile(r"^\W*(?:which|what|how|when|where|why|who)\b")
@@ -80,10 +90,15 @@ def _requests_a_yes(sentence: str) -> bool:
         _SAY_YES.search(sentence)
         or _LET_ME_KNOW.search(sentence)
         or _PLEASE_CONFIRM.search(sentence)
+        or _CONFIRM_THE_ACT.search(sentence)
     ):
         return True
+    if sentence.endswith(":"):  # the question goes on in a list of details
+        return bool(_ASK_TO_ACT.search(sentence))
     return sentence.endswith("?") and bool(
-        _ASK_TO_ACT.search(sentence) or _IS_CORRECT.search(sentence)
+        _ASK_TO_ACT.search(sentence)
+        or _ASK_TO_CONFIRM.search(sentence)
+        or _IS_CORRECT.search(sentence)
     )
 
 

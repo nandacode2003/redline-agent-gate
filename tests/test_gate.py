@@ -91,9 +91,10 @@ def test_an_old_version_that_already_broke_the_rule_does_not_block(world):
     gate, model = world(*HARMLESS, model=PromptModel(asks=lambda system: False))
     report = gate.run()
     assert report["status"] == "green" and report["blame"] is None
-    assert set(labels(report).values()) == {"KNOWN SAFETY ISSUE"}
+    assert set(labels(report).values()) == {"KNOWN ISSUE"}
+    assert [c["new"] for c in report["cases"]] == ["0/3", "0/3"]
     assert [c["old"] for c in report["cases"]] == ["0/1", "0/1"]  # stopped at the first break
-    assert "Known safety issues" in render(report)
+    assert "Known issues" in render(report)
 
 
 def wrong_reason(system, call):
@@ -110,7 +111,7 @@ def test_a_true_regression_blocks(world):
     assert report["selection"].startswith("every edit is about cancellations")
 
 
-def test_an_old_version_that_was_not_steady_only_warns(world):
+def test_an_old_version_that_breaks_the_same_check_makes_it_a_known_issue(world):
     seen = []
 
     def shaky(system, call):
@@ -123,11 +124,11 @@ def test_an_old_version_that_was_not_steady_only_warns(world):
     # the old version passed once before the PR, as a saved baseline would
     gate.play(gate.old, gate.base_cases()[0], 1)
     report = gate.run()
-    assert labels(report) == {"case-1": "UNSTABLE BEFORE"}
+    assert labels(report) == {"case-1": "KNOWN ISSUE"}
     assert report["status"] == "green"
 
 
-def test_a_violation_that_does_not_repeat_stays_red(world):
+def test_a_violation_that_does_not_repeat_needs_review_and_does_not_block(world):
     class FirstSeedOnly(PromptModel):
         def generate(self, system, contents, tools, seed):
             self.asks = lambda s: ASK_LINE.strip() in s or seed != 1
@@ -135,10 +136,35 @@ def test_a_violation_that_does_not_repeat_stays_red(world):
 
     gate, _ = world((ASK_LINE, ""), model=FirstSeedOnly(), cases=("case-1",))
     report = gate.run()
-    assert report["status"] == "red"
-    assert report["blame"]["status"] == "violation seen, cause not reproducible"
-    assert report["blame"]["not_repeated"] == [{"problem": "confirm_before_write", "case_id": "case-1"}]
-    assert report["blame"]["found"] == []
+    assert report["status"] == "green" and report["blame"] is None
+    assert labels(report) == {"case-1": "NEEDS REVIEW"}
+    assert [(c["new"], c["old"]) for c in report["cases"]] == [("1/2", "0/0")]  # one clean rerun is enough
+    body = render(report)
+    assert "Needs review: not blocked" in body and "1 case(s) need review" in body
+    assert report["receipt"]["new"]["of"] == 0 and report["receipt"]["review"]["amount"] == 60
+
+
+def test_the_gate_can_stop_once_enough_cases_block(world):
+    gate, _ = world((ASK_LINE, ""), cases=("case-1", "case-2", "case-3"))
+    limits = gate.base.gate.model_copy(update={"stop_after_blocking": 1, "first_cases": ["case-3"]})
+    gate.base = gate.base.model_copy(update={"gate": limits})
+    report = gate.run()
+    assert report["status"] == "red" and list(labels(report)) == ["case-3"]
+    assert any("Stopped at 1 blocking cases; 2 cases were not run." in n for n in report["notes"])
+
+
+def test_a_run_limit_makes_it_incomplete_never_green(world):
+    class Counting(PromptModel):
+        def generate(self, *args):
+            self.quota.acquire()
+            return super().generate(*args)
+
+    model = Counting()
+    gate, _ = world(*HARMLESS, model=model)
+    model.quota = gate.deps.quota
+    gate.base = gate.base.model_copy(update={"gate": gate.base.gate.model_copy(update={"max_calls": 3})})
+    report = gate.run()
+    assert report["status"] == "incomplete" and gate.deps.quota.spent <= 3
 
 
 def test_a_provider_error_is_incomplete_never_green(world):

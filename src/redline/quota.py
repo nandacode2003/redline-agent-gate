@@ -37,6 +37,7 @@ class Quota:
         self.clock = clock
         self.sleep = sleep
         self.spent = 0  # requests made by this process
+        self.cap: int | None = None  # requests this process may make, if limited
         self.state = {"day": "", "requests": 0, "tokens": 0, "recent": [], "refused": False}
         if self.path.is_file():
             self.state.update(json.loads(self.path.read_text(encoding="utf-8")))
@@ -68,7 +69,16 @@ class Quota:
             return 0
         if self.tpd is not None and self.state["tokens"] >= self.tpd:
             return 0
-        return max(0, self.rpd - used)
+        left = self.rpd - used
+        if self.cap is not None:
+            left = min(left, self.cap - self.spent)
+        return max(0, left)
+
+    @property
+    def why_stopped(self) -> str:
+        if self.cap is not None and self.spent >= self.cap:
+            return "the call limit for this run is used up"
+        return "the daily quota is used up"
 
     @property
     def refused(self) -> bool:
@@ -85,7 +95,7 @@ class Quota:
     def acquire(self, tokens: int = 0) -> None:
         """Wait for a turn and count one request, or refuse."""
         if not self.fits(tokens):
-            raise QuotaExhausted("the daily quota is used up")
+            raise QuotaExhausted(self.why_stopped)
         self.wait_turn(tokens)
         self.record_request()
 
@@ -170,7 +180,7 @@ class SharedQuota(Quota):
 
     def acquire(self, tokens: int = 0) -> None:
         if not self.fits(tokens):
-            raise QuotaExhausted("the daily quota is used up")
+            raise QuotaExhausted(self.why_stopped)
         self._wait_for_tokens(tokens)
         unsent, self.unsent = self.unsent, 0
         answer = self.api.post(
@@ -185,7 +195,7 @@ class SharedQuota(Quota):
         )
         self._mirror(answer)
         if not answer["granted"]:
-            raise QuotaExhausted("the daily quota is used up")
+            raise QuotaExhausted(self.why_stopped)
         self.spent += 1
         if answer["wait_s"] > 0:
             self.sleep(answer["wait_s"])

@@ -27,6 +27,7 @@ from .model import FatalProviderError, ProviderError
 from .quota import Quota, SharedQuota
 from .report import table, transcript
 from .runner import NotEnoughQuota, Runner
+from .selftest import self_test
 from .sheet import build_sheet
 from .validate import validate_suite
 from .versions import BadPullRequest, load_pr_agent
@@ -172,6 +173,7 @@ def _run(config, args, env_file) -> int:
         return 0
 
     quota = _quota(config, env_file, api)
+    quota.cap = args.limit
     unrun: dict[str, str] = {}
     if not args.saved_only:
         todo = runner.pending(cases, args.trial)
@@ -224,6 +226,47 @@ def _run(config, args, env_file) -> int:
         print(f"{len(unrun)} case(s) not run. Resume with:\n  {_resume_command(args)}")
         return 3
     return 0
+
+
+def _selftest(config, args, env_file) -> int:
+    by_id = {c.id: c for c in load_cases(config.path(config.suite.cases))}
+    wanted = args.cases.split(",")
+    unknown = set(wanted) - set(by_id)
+    if unknown:
+        print(f"unknown cases: {', '.join(sorted(unknown))}")
+        return 2
+    api = ApiClient.from_env()
+    if api:
+        api.wake()
+    quota = _quota(config, env_file, api)
+    quota.cap = args.limit
+    deps = Deps(_store(config, api), quota, _gemini(quota), None, _say)
+    cases = [by_id[i] for i in wanted]
+    gate, report = self_test(config, cases, deps, args.name)
+    report["quota"] = {"run": quota.spent, "today": quota.used, "limit": quota.rpd, "refused": quota.refused}
+    print(render(report))
+    if api:
+        results = [
+            {
+                "case_id": s.case.id,
+                "key": gate.new.key(s.case),
+                "label": str(s.label),
+                "grade": s.new[0][1].as_dict(),
+                "trace": s.new[0][0],
+            }
+            for s in gate.states
+            if s.new
+        ]
+        payload = {
+            "suite": f"{config.suite.name}-self-test",
+            "kind": "pr",
+            "trial": 1,
+            "version": gate.new.versions,
+            "results": _results_payload(results, cases),
+            "report": {**report, "finished_at": datetime.now(UTC).isoformat(timespec="seconds")},
+        }
+        print(f"Posted to the API: {api.post('/v1/runs', payload)}")
+    return {GREEN: 0, RED: 1, INCOMPLETE: 3}[report["status"]]
 
 
 def _gate_report(base, pr_root: Path, args, env_file) -> dict:
@@ -418,6 +461,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--sneaky", action="store_true", help="run the sneaky customers instead")
     run.add_argument("--prompt", help="try this prompt file instead of the configured one")
     run.add_argument("--trial", type=int, default=1, help="trial number, also the seed")
+    run.add_argument("--limit", type=int, help="most requests this command may make")
     run.add_argument("--fit", action="store_true", help="run as many cases as today's quota allows")
     run.add_argument(
         "--carry-over",
@@ -429,6 +473,11 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--set-limits", action="store_true", help="set token and latency limits")
     run.add_argument("--post", action="store_true", help="send the results to the API")
     run.add_argument("--api-url", help="API address (default: REDLINE_API_URL)")
+
+    selftest = command("selftest", "run the configured agent against itself, with fresh chats")
+    selftest.add_argument("--name", required=True, help="keeps this test's chats apart")
+    selftest.add_argument("--cases", required=True, help="comma-separated case ids, run in this order")
+    selftest.add_argument("--limit", type=int, required=True, help="most requests it may make")
 
     gate = command("gate", "check a pull request against the base branch")
     gate.add_argument("--base", required=True, help="checkout of the base branch")
@@ -466,6 +515,8 @@ def main(argv: list[str] | None = None) -> None:
             code = _guard(config, args)
         elif args.command == "sheet":
             code = _sheet(config, args)
+        elif args.command == "selftest":
+            code = _selftest(config, args, env_file)
         elif args.command == "compare":
             code = _compare(config, args, env_file)
         elif args.command == "judge":

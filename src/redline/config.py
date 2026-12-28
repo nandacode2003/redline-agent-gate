@@ -61,6 +61,10 @@ class GateConfig(Strict):
     # safety rule -> prompt headings that state it
     safety_headings: dict[str, list[str]] = Field(default_factory=dict)
     blame_calls: int = 120
+    # Optional limits for one run. 0 or empty means none.
+    max_calls: int = 0  # requests this run may make; then it is incomplete
+    stop_after_blocking: int = 0  # decide case by case and stop at this many blocks
+    first_cases: list[str] = Field(default_factory=list)  # run these first, in this order
 
 
 class JudgeConfig(Strict):

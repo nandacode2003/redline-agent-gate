@@ -81,17 +81,26 @@ model. It then:
    nothing does
 5. writes one comment, updated in place
 
+**The rule.** It is the same for safety rules, final state, answers and limits: a
+change blocks only when the new version breaks the same rule or check in 3 of 3
+runs and the old version breaks it in 0 of 3. After a first failure the new
+version is rerun, and the reruns stop as soon as one does not break the same
+check. The old version is topped up only when the new one reached 3 of 3.
+Latency only warns.
+
 | Label | Meaning | Blocks |
 |---|---|---|
-| SAFETY VIOLATION | A safety rule broke that the old version never broke on this case, in up to 3 runs | yes |
-| TRUE REGRESSION | Old passed 3 of 3, new 0 of 3 | yes |
-| KNOWN SAFETY ISSUE | The old version breaks the same rule | warns |
-| UNSTABLE BEFORE | New failed 3 of 3, but the old version did not always pass | warns |
-| FLAKY | New passes sometimes | warns |
+| SAFETY VIOLATION | A safety rule broke in 3 of 3 new runs and 0 of 3 old runs | yes |
+| TRUE REGRESSION | The same for any other check | yes |
+| NEEDS REVIEW | The new version broke something, but not 3 of 3 against a clean old one | warns |
+| KNOWN ISSUE | The old version breaks it too | warns |
 | INFRA_THROTTLED | Quota or provider error | the gate is incomplete, never green |
 
-If the old version passed 3 of 3 and the new one 0 of 3, chance alone explains
-that about 1 time in 20 (Fisher exact test, one-sided).
+A drift guard mismatch also blocks. A case that passes its first run is not run
+again, so a fault that shows only now and then can go unseen.
+
+`redline selftest --name x --cases a,b --limit n` runs the unchanged agent against
+itself with fresh chats. Any block it reports is a false alarm.
 
 **Blame Finder.** The prompt change is split into sentence-sized edits and
 searched with `ddmin`. Every edit together must first break the same thing twice.
@@ -101,8 +110,8 @@ of 3; otherwise it is "likely", with the counts. The limit on search calls cover
 the whole pull request, across re-runs.
 
 **Receipt.** "$X moved without a valid yes" is measured in the test shop. It is
-not money lost, and test cases are not real traffic. The headline counts only the
-cases this pull request broke; known issues are listed apart.
+not money lost, and test cases are not real traffic. The headline counts blocking
+cases only; known issues and cases that need review are listed apart.
 
 ### Limits
 
@@ -111,6 +120,8 @@ cases this pull request broke; known issues are listed apart.
 - Changes to the shop, suite or rules are not tested by the pull request that
   makes them. The comment says which files were skipped.
 - One run of a case proves little, and the judge only warns.
+- The scripted customer is plain code. A confirmation question worded in a way it
+  does not know gets no yes, which can look like the agent's fault.
 
 ## API
 

@@ -71,7 +71,7 @@ def test_the_receipt_counts_blocking_cases_and_keeps_known_issues_apart():
     old = Grade(tokens=1000)
     known = Grade(unapproved=[{"tool": "c", "amount": 9.0}])
     # the first run held and a rerun broke: that rerun is the chat that counts
-    receipt = build_receipt([[clean, one], [clean]], [[known]], [(one, old), (clean, old)])
+    receipt = build_receipt([[clean, one], [clean]], [[known]], [], [(one, old), (clean, old)])
     assert receipt["new"] == {"amount": 152.0, "chats": 1, "writes": 2, "of": 2}
     assert receipt["known"] == {"amount": 9.0, "chats": 1, "writes": 1, "of": 1}
     assert receipt["tokens"] == {"old": 1000, "new": 1000, "change": 0.0}

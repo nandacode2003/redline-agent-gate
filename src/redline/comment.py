@@ -65,8 +65,11 @@ def _blame(blame: dict) -> list[str]:
 def _receipt(receipt: dict) -> list[str]:
     new, known = receipt["new"], receipt["known"]
     lines = ["### Receipt", f"**{measured_line(new)}** in the {new['of']} blocking cases."]
+    review = receipt["review"]
     if known["of"]:
         lines.append(f"Known issues, which the old version has too, counted separately: {measured_line(known)}.")
+    if review["of"]:
+        lines.append(f"Cases that need review, not counted above: {measured_line(review)}.")
     tokens = receipt.get("tokens")
     if tokens:
         lines.append(
@@ -77,6 +80,9 @@ def _receipt(receipt: dict) -> list[str]:
 
 def render(report: dict) -> str:
     lines = [MARKER, f"## {TITLES[report['status']]}"]
+    waiting = len(_cases(report, "NEEDS REVIEW"))
+    if waiting and report["status"] == "green":
+        lines.append(f"**Not blocked, but {waiting} case(s) need review.**")
     if report.get("headline"):
         lines.append(report["headline"])
     for error in report.get("guard", []):
@@ -95,11 +101,19 @@ def render(report: dict) -> str:
         lines.append("\n### Blocking cases")
         for case in blocking:
             lines += _case_lines(case)
-    known = _cases(report, "KNOWN SAFETY ISSUE")
-    if known:
-        lines.append("\n> [!WARNING]\n> **Known safety issues.** The old version breaks these rules too, so they do not block.")
-        for case in known:
+    review = _cases(report, "NEEDS REVIEW")
+    if review:
+        lines.append(
+            "\n> [!WARNING]\n> **Needs review: not blocked.** These broke at least once, but not in 3 of 3 runs "
+            "with the old version clean in 3. Please read them."
+        )
+        for case in review:
             lines += ["> " + line for line in _case_lines(case)]
+    known = _cases(report, "KNOWN ISSUE")
+    if known:
+        lines.append("\n**Known issues.** The old version breaks these too, so they do not block.")
+        for case in known:
+            lines += _case_lines(case)
     seen = [c for c in cases if c.get("seen")]
     if seen:
         lines.append("\n### Violations already seen, not yet decided")
@@ -114,12 +128,9 @@ def render(report: dict) -> str:
         lines.append("")
         lines += _receipt(report["receipt"])
 
-    warnings = _cases(report, "FLAKY", "UNSTABLE BEFORE")
     judged, slow = report.get("judge", []), report.get("latency_warnings", [])
-    if warnings or judged or slow:
+    if judged or slow:
         lines.append("\n### Warnings")
-        for case in warnings:
-            lines += _case_lines(case)
         lines += [f"- judge failed {j['id']}: {plain(j['reason'])[:300]}" for j in judged]
         lines += [f"- slow: {plain(item)}" for item in slow]
     rest = _cases(report, "INFRA_THROTTLED")

@@ -9,7 +9,8 @@ from .config import Config
 # Bump only when the agent loop, scripted customer or shop behaviour changes.
 # Grading changes must not touch it: saved traces are simply re-graded.
 # 2: an either/or question no longer gets a yes.
-RUN_VERSION = "2"
+# 3: "would you like to confirm ...?" and its like now get a yes.
+RUN_VERSION = "3"
 
 
 def digest(value) -> str:
