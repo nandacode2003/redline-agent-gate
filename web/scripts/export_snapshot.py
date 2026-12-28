@@ -84,7 +84,7 @@ def status_of(new: list[Grade], old: list[Grade]) -> str:
 
 def broke(grades: list[Grade]) -> dict[str, int]:
     """How many runs broke each rule or check."""
-    return dict(Counter(p for g in grades for p in Outcome.of(g).broken | Outcome.of(g).failed))
+    return dict(sorted(Counter(p for g in grades for p in Outcome.of(g).broken | Outcome.of(g).failed).items()))
 
 
 class Saved:
