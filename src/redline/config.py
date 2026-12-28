@@ -48,6 +48,8 @@ class LimitsConfig(Strict):
     requests_per_minute: int = 15
     tokens_per_minute: int = 250_000
     requests_per_day: int = 500
+    # The daily count belongs to one key or project. Name it to start a separate one.
+    account: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
 
 
 class GateConfig(Strict):

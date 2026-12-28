@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from redline.api_client import ApiClient, ApiUnavailable
 from redline.cases import load_cases
 from redline.checkpoint import SyncedStore
+from redline.cli import _quota
 from redline.model import QuotaExhausted
 from redline.quota import SharedQuota
 from redline.runner import NotEnoughQuota, Runner
@@ -155,3 +156,14 @@ def test_a_refusal_keeps_the_real_count_and_stops_every_machine(world):
     assert second.used == 1 and second.remaining == 0
     with pytest.raises(QuotaExhausted):
         second.acquire()
+
+
+def test_a_named_account_has_its_own_count(tmp_path):
+    config = make_suite(tmp_path / "suite")
+    app = create_app(Memory(), "token")
+    api = ApiClient("http://testserver", "token", client=TestClient(app), sleep=lambda s: None)
+    old = _quota(config, tmp_path / "old" / ".env", api)
+    old.acquire()
+    other = config.limits.model_copy(update={"account": "second"})
+    new = _quota(config.model_copy(update={"limits": other}), tmp_path / "new" / ".env", api)
+    assert old.used == 1 and new.used == 0 and new.model == "fake-model@second"

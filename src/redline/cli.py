@@ -47,7 +47,8 @@ def _store(config, api: ApiClient | None) -> Store:
 def _quota(config, env_file: Path | None, api: ApiClient | None) -> Quota:
     # The quota belongs to the API key, so its count lives next to .env.
     home = env_file.parent if env_file else config.root
-    model, limits = config.agent.model, config.limits
+    limits = config.limits
+    model = f"{config.agent.model}@{limits.account}" if limits.account else config.agent.model
     settings = (
         home / ".redline" / f"quota-{model}.json",
         limits.requests_per_minute,
