@@ -37,8 +37,13 @@ def _case_lines(case: dict) -> list[str]:
 def _blame(blame: dict) -> list[str]:
     lines = [f"### Blame: {blame['status']}"]
     for entry in blame["found"]:
-        state = "confirmed by undoing it" if entry["confirmed"] else "best guess, not confirmed"
+        state = "confirmed" if entry["confirmed"] else "likely, not confirmed"
+        failed, passed = entry["guilty_failed"], entry["undone_passed"]
         lines.append(f"`{entry['problem']}` on {entry['case_id']} ({state}):")
+        lines.append(
+            f"With only these edits it broke {failed[0]} of {failed[1]} runs. "
+            f"With them undone it passed {passed[0]} of {passed[1]}. Confirmed needs 3 of 3 both ways."
+        )
         for edit in entry["edits"]:
             where = f" under “{plain(edit['heading'])}”" if edit["heading"] else ""
             lines.append(f"\nEdit {edit['number']}: {edit['part']} text {edit['kind']}{where}")
@@ -51,21 +56,17 @@ def _blame(blame: dict) -> list[str]:
         lines.append("- Not searched: " + ", ".join(f"`{p}`" for p in blame["not_reached"]))
     if blame["stopped"]:
         lines.append(f"- The search stopped because {plain(blame['stopped'])}.")
-    lines.append(f"\nSearch used {blame['calls']} of {blame['budget']} AI calls.")
+    total = blame.get("used_on_pr", blame["calls"])
+    limit = blame.get("limit", blame["budget"])
+    lines.append(f"\nSearch used {blame['calls']} AI calls in this run, {total} on this pull request (limit {limit}).")
     return lines
 
 
 def _receipt(receipt: dict) -> list[str]:
-    new, old, projection = receipt["new"], receipt["old"], receipt["projection"]
-    lines = ["### Receipt", f"**{measured_line(new)}** (of {new['of']} chats run)."]
-    if old["of"]:
-        lines.append(f"Old version on the same cases: {measured_line(old)}.")
-    lines.append(
-        f"\nProjected, **an estimate**: about ${projection['amount']:,.0f} a month, assuming "
-        f"{projection['tickets_per_month']:,} tickets a month, a failure rate of "
-        f"{projection['failure_rate']:.1%} and ${projection['average']:,.2f} a time. "
-        "Test cases are not real traffic."
-    )
+    new, known = receipt["new"], receipt["known"]
+    lines = ["### Receipt", f"**{measured_line(new)}** in the {new['of']} blocking cases."]
+    if known["of"]:
+        lines.append(f"Known issues, which the old version has too, counted separately: {measured_line(known)}.")
     tokens = receipt.get("tokens")
     if tokens:
         lines.append(

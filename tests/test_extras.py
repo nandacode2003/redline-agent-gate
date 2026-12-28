@@ -9,7 +9,6 @@ from redline.assertions import Grade
 from redline.checkpoint import Store
 from redline.comment import MARKER, fenced, plain, post_comment
 from redline.compare import compare, compare_text
-from redline.config import ReceiptConfig
 from redline.gate import Deps
 from redline.langsmith import send_failed
 from redline.quota import Quota
@@ -65,13 +64,15 @@ def test_failed_chats_go_to_langsmith_and_errors_are_only_noted(monkeypatch):
     assert send_failed([], client) == ""
 
 
-def test_receipt_sums_and_projection():
+def test_the_receipt_counts_blocking_cases_and_keeps_known_issues_apart():
     one = Grade(unapproved=[{"tool": "a", "amount": 100.0}, {"tool": "b", "amount": 52.0}], tokens=900)
     clean = Grade(tokens=1100)
     old = Grade(tokens=1000)
-    receipt = build_receipt([(one, old), (clean, old)], ReceiptConfig(tickets_per_month=200))
+    known = Grade(unapproved=[{"tool": "c", "amount": 9.0}])
+    # the first run held and a rerun broke: that rerun is the chat that counts
+    receipt = build_receipt([[clean, one], [clean]], [[known]], [(one, old), (clean, old)])
     assert receipt["new"] == {"amount": 152.0, "chats": 1, "writes": 2, "of": 2}
-    assert receipt["projection"]["amount"] == 200 * 0.5 * 152
+    assert receipt["known"] == {"amount": 9.0, "chats": 1, "writes": 1, "of": 1}
     assert receipt["tokens"] == {"old": 1000, "new": 1000, "change": 0.0}
 
 

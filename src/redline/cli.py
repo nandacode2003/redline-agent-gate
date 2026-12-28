@@ -74,6 +74,21 @@ def _judge(config, env_file: Path | None, api: ApiClient | None) -> Judge:
     return Judge(model, config.root / ".redline" / "judge", api)
 
 
+class BlameLedger:
+    """Blame calls already spent on a pull request, kept with the shared counts."""
+
+    def __init__(self, api: ApiClient, suite: str, number: int) -> None:
+        self.api = api
+        self.slot = {"model": f"blame-{suite}-pr-{number}", "day": "1970-01-01"}
+
+    def used(self) -> int:
+        return self.api.get("/v1/quota", self.slot)["used"]
+
+    def add(self, calls: int) -> None:
+        total = self.used() + calls  # one gate runs at a time
+        self.api.post("/v1/quota/report", {**self.slot, "at_least": total, "tokens": 0})
+
+
 def _gemini(quota: Quota):
     return lambda config: GeminiModel(config.agent.model, config.agent.thinking_level, quota)
 
@@ -231,7 +246,8 @@ def _gate_report(base, pr_root: Path, args, env_file) -> dict:
     except (FatalProviderError, ProviderError, RuntimeError) as error:
         _say(f"no judge: {redact(str(error))}")
         judge = None
-    gate = Gate(base, pr, Deps(_store(base, api), quota, _gemini(quota), judge, _say))
+    ledger = BlameLedger(api, base.suite.name, args.number) if api and args.number else None
+    gate = Gate(base, pr, Deps(_store(base, api), quota, _gemini(quota), judge, _say, ledger))
     report = {**gate.run(), "untested": untested}
     report["notes"].append(send_failed(gate.failed_chats()))
     report["notes"] = [note for note in report["notes"] if note]

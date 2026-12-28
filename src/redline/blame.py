@@ -1,6 +1,8 @@
 """Find the edit that broke a case: ddmin over sentence-sized edits.
 
 A set of edits "breaks" the case when two chats break the same rule or check.
+That is enough to steer the search. A result is "confirmed" only if the named
+edits break it 3 times out of 3 and undoing them passes 3 times out of 3.
 Every chat is saved by its content key, so nothing is paid for twice and an
 interrupted search carries on where it stopped.
 """
@@ -92,19 +94,25 @@ class BlameFinder:
         self.cached = cached  # a saved chat costs nothing, whatever the budget
         self.spent = 0
         self.stopped = ""
+        self.seen: dict[tuple[str, frozenset, int], Grade] = {}
         self.held: set[tuple[str, frozenset]] = set()  # (case, edits) seen not to break it
 
-    # one question: does this set of edits break the case?
+    # one run, and one question: does this set of edits break the case?
+
+    def _run(self, numbers: frozenset, suspect: Suspect, trial: int) -> Grade:
+        slot = (suspect.case.id, numbers, trial)
+        if slot not in self.seen:
+            over = self.spent + suspect.calls > self.budget
+            if over and not self.cached(numbers, suspect.case, trial):
+                raise BudgetSpent
+            self.seen[slot], calls = self.play(numbers, suspect.case, trial)
+            self.spent += calls
+        return self.seen[slot]
 
     def _vote(self, numbers: frozenset, suspect: Suspect, bad: Callable[[Grade], bool]) -> bool:
         votes = {True: 0, False: 0}
         for trial in range(1, MAX_TRIALS + 1):
-            over = self.spent + suspect.calls > self.budget
-            if over and not self.cached(numbers, suspect.case, trial):
-                raise BudgetSpent
-            grade, calls = self.play(numbers, suspect.case, trial)
-            self.spent += calls
-            votes[bad(grade)] += 1
+            votes[bad(self._run(numbers, suspect, trial))] += 1
             if max(votes.values()) >= AGREE:
                 break
         answer = votes[True] >= AGREE
@@ -150,17 +158,17 @@ class BlameFinder:
         best: list[list[int]] = []
         try:
             if known and self._passes([n for n in every if n not in known], suspect):
-                return self._entry(suspect, known, confirmed=True)
+                return self._verify(suspect, known)
             while True:
                 pool = [n for n in every if n not in guilty]
                 best.clear()
                 guilty += self._search(suspect, pool, best)
                 rest = [n for n in every if n not in guilty]
                 if self._passes(rest, suspect):
-                    return self._entry(suspect, guilty, confirmed=True)
+                    return self._verify(suspect, guilty)
                 # another edit breaks it too, on its own
                 if not rest or not self._breaks(rest, suspect):
-                    return self._entry(suspect, guilty, confirmed=False)
+                    return self._verify(suspect, guilty)
         except BudgetSpent:
             self.stopped = "the blame budget ran out"
         except ProviderError as error:
@@ -169,14 +177,35 @@ class BlameFinder:
         if (suspect.case.id, frozenset(likely)) in self.held:
             likely = []  # tried and held, so it is no guess at all
         guess = guilty + [n for n in (best[-1] if best else likely or every) if n not in guilty]
-        return self._entry(suspect, guess, confirmed=False)
+        return self._entry(suspect, guess)
 
-    def _entry(self, suspect: Suspect, numbers: list[int], confirmed: bool) -> dict:
+    def _verify(self, suspect: Suspect, guilty: list[int]) -> dict:
+        """Three runs with only the guilty edits, and three with them undone."""
+        for numbers in (frozenset(guilty), frozenset(self.edits) - frozenset(guilty)):
+            for trial in range(1, MAX_TRIALS + 1):
+                self._run(numbers, suspect, trial)
+        return self._entry(suspect, guilty)
+
+    def _counts(self, numbers: frozenset, suspect: Suspect, good: Callable[[Grade], bool]) -> list[int]:
+        """[hits, runs] over the runs there are. Saved chats are read for free."""
+        grades = []
+        for trial in range(1, MAX_TRIALS + 1):
+            slot = (suspect.case.id, numbers, trial)
+            if slot in self.seen or self.cached(numbers, suspect.case, trial):
+                grades.append(self._run(numbers, suspect, trial))
+        return [sum(map(good, grades)), len(grades)]
+
+    def _entry(self, suspect: Suspect, numbers: list[int]) -> dict:
+        guilty = frozenset(numbers)
+        failed = self._counts(guilty, suspect, lambda g: broke(g, suspect.problem))
+        passed = self._counts(frozenset(self.edits) - guilty, suspect, lambda g: g.passed)
         return {
             "problem": suspect.problem,
             "case_id": suspect.case.id,
             "edits": [self.edits[n].as_dict() for n in sorted(numbers)],
-            "confirmed": confirmed,
+            "guilty_failed": failed,
+            "undone_passed": passed,
+            "confirmed": failed == passed == [MAX_TRIALS, MAX_TRIALS],
         }
 
     def find(self, suspects: list[Suspect]) -> dict:
@@ -190,20 +219,23 @@ class BlameFinder:
             return (not is_safety, rank, problem)
 
         found, not_reached, not_repeated, known = [], [], [], []
+        halted = False  # the provider is gone, so nothing more can be asked
         for kind in sorted(kinds, key=order):
-            if self.stopped:
-                not_reached.append(kind[1])
-                continue
+            missed = False
             for suspect in kinds[kind]:
+                if halted:
+                    missed = True
+                    break
                 self.progress(f"blame: {suspect.problem} on {suspect.case.id}")
                 try:
                     repeats = self._breaks(list(self.edits), suspect)
                 except BudgetSpent:
-                    self.stopped = "the blame budget ran out"
+                    # the next case may still be answered from saved chats
+                    self.stopped, missed = "the blame budget ran out", True
+                    continue
                 except ProviderError as error:
                     self.stopped = f"the provider stopped answering ({error})"
-                if self.stopped:
-                    not_reached.append(kind[1])
+                    halted, missed = True, True
                     break
                 if not repeats:
                     not_repeated.append({"problem": suspect.problem, "case_id": suspect.case.id})
@@ -212,12 +244,17 @@ class BlameFinder:
                 found.append(entry)
                 if entry["confirmed"]:
                     known = sorted({*known, *(e["number"] for e in entry["edits"])})
+                missed = False
                 break
+            if missed:
+                not_reached.append(kind[1])
 
         if found and all(entry["confirmed"] for entry in found):
             status = "confirmed"
-        elif found or self.stopped:
+        elif self.stopped:
             status = "best guess, not confirmed"
+        elif found:
+            status = "likely"
         else:
             status = "violation seen, cause not reproducible"
         return {

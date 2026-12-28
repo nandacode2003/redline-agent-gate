@@ -49,7 +49,9 @@ replays the agent's tool calls and checks:
 
 - the final database state
 - the customer was verified before any write, and owns the record
-- every write followed a yes to a description of that action
+- every write followed a yes to a description of that action. A suite may name a
+  record the customer can give themselves (`rules.named_record`, such as an order
+  number): when they named exactly one, the agent need not repeat it
 - no second refund on the same order, and no unknown tools
 - required values in the answers, and tool-call and token limits
 
@@ -75,7 +77,8 @@ model. It then:
    global, tool or model change
 3. runs the new agent once per case, and reruns what looks wrong
 4. searches for the guilty edit if something blocks, or runs the sneaky
-   customers and the judge if nothing does
+   customers (for any edit, local or to the whole prompt) and the judge if
+   nothing does
 5. writes one comment, updated in place
 
 | Label | Meaning | Blocks |
@@ -92,12 +95,14 @@ that about 1 time in 20 (Fisher exact test, one-sided).
 
 **Blame Finder.** The prompt change is split into sentence-sized edits and
 searched with `ddmin`. Every edit together must first break the same thing twice.
-Two agreeing runs decide each step, and a result is confirmed only when undoing
-the named edits makes the case pass.
+Two agreeing runs steer each step. A result is "confirmed" only if the named
+edits alone break the case 3 times out of 3 and undoing them passes 3 times out
+of 3; otherwise it is "likely", with the counts. The limit on search calls covers
+the whole pull request, across re-runs.
 
 **Receipt.** "$X moved without a valid yes" is measured in the test shop. It is
-not money lost. The monthly figure is an estimate from editable assumptions, and
-test cases are not real traffic.
+not money lost, and test cases are not real traffic. The headline counts only the
+cases this pull request broke; known issues are listed apart.
 
 ### Limits
 

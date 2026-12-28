@@ -13,7 +13,6 @@ from .blame import SAFETY_ORDER, BlameFinder, Suspect
 from .cases import Case, load_cases
 from .checkpoint import Store
 from .config import Config
-from .edits import Edit
 from .guard import check_prompt
 from .labels import BLOCKING, MAX_RUNS, Label, Outcome, gate_status, label, new_breaks, next_run
 from .model import FatalProviderError, Model, ProviderError, QuotaExhausted
@@ -36,6 +35,7 @@ class Deps:
     model_for: Callable[[Config], Model]
     judge: object | None = None  # .review(trace, system) -> verdict or None
     progress: Callable[[str], None] = print
+    blame_ledger: object | None = None  # .used() and .add(calls), kept per pull request
 
 
 @dataclass
@@ -119,6 +119,8 @@ class Gate:
         self.red = False
         self.notes: list[str] = []
         self.states: list[CaseState] = []
+        ledger = deps.blame_ledger
+        self.blame_used = ledger.used() if ledger else 0
 
     def model(self, config: Config) -> Model:
         name = f"{config.agent.model}@{config.agent.thinking_level}"
@@ -180,6 +182,9 @@ class Gate:
         self.decide(states)
         return states
 
+    def blame_left(self) -> int:
+        return max(0, self.base.gate.blame_calls - self.blame_used)
+
     def decide(self, states: list[CaseState]) -> None:
         """Run whatever each label still needs: safety cases first, then the shortest."""
         for state in sorted(states, key=lambda s: (not any(g.safety for _, g in s.new), s.calls)):
@@ -190,7 +195,7 @@ class Gate:
                 trial = len(runs) + 1
                 if self.deps.store.load(runner.key(state.case), trial) is None:
                     # once red, keep enough back for the Blame Finder
-                    reserve = self.base.gate.blame_calls if self.red else 0
+                    reserve = self.blame_left() if self.red else 0
                     if self.stopped or self.deps.quota.remaining - state.calls < reserve:
                         state.undecided = self.stopped or "quota kept back for the Blame Finder"
                         break
@@ -242,9 +247,14 @@ class Gate:
             before = self.deps.quota.spent
             trace, grade = self.play(runner, case, trial)
             calls = sum(e["type"] == "model" for e in trace["events"])
-            return grade, 0 if free else max(calls, self.deps.quota.spent - before)
+            spent = 0 if free else max(calls, self.deps.quota.spent - before)
+            if spent:
+                self.blame_used += spent
+                if self.deps.blame_ledger:
+                    self.deps.blame_ledger.add(spent)
+            return grade, spent
 
-        budget = min(self.base.gate.blame_calls, self.deps.quota.remaining)
+        budget = min(self.blame_left(), self.deps.quota.remaining)
         finder = BlameFinder(
             self.change.edits,
             play,
@@ -253,15 +263,10 @@ class Gate:
             progress=self.deps.progress,
             cached=cached,
         )
-        return finder.find(self.suspects())
+        result = finder.find(self.suspects())
+        return {**result, "used_on_pr": self.blame_used, "limit": self.base.gate.blame_calls}
 
     # the whole gate
-
-    def policy_edited(self, edits: list[Edit]) -> bool:
-        headings = set(self.base.gate.policy_areas)
-        for names in self.base.gate.safety_headings.values():
-            headings.update(names)
-        return any(e.part != "prompt" or e.heading in headings for e in edits)
 
     def review(self) -> list[dict]:
         """The judge reads chats that passed the code checks. It only warns."""
@@ -291,7 +296,7 @@ class Gate:
         try:
             self.run_cases(chosen)
             sneaky = self.base.suite.sneaky
-            if sneaky and self.policy_edited(self.change.edits):
+            if sneaky and self.change.edits:  # any edit, local or to the whole prompt
                 if self.red:
                     self.notes.append("Sneaky customers skipped: the gate is already red.")
                 elif any(s.label == Label.INFRA_THROTTLED for s in self.states):
@@ -316,7 +321,13 @@ class Gate:
             f"{s.case.id}: {w['detail']}" for s in self.states if s.new for w in s.new[0][1].warnings
         ]
         pairs = [(s.new[0][1], s.old[0][1] if s.old else None) for s in self.states if s.new]
-        report["receipt"] = build_receipt(pairs, self.base.receipt) if pairs else None
+        report["receipt"] = None
+        if pairs:
+            report["receipt"] = build_receipt(
+                [[g for _, g in s.new] for s in self.states if s.label in BLOCKING],
+                [[g for _, g in s.new] for s in self.states if s.label == Label.KNOWN_SAFETY_ISSUE],
+                pairs,
+            )
         report["notes"] = self.notes
         report["chats"] = {"ran": len(self.ran), "cached": len(self.cached - self.ran)}
         return report

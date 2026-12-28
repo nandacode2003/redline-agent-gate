@@ -72,7 +72,7 @@ def test_a_single_planted_edit_is_blocked_and_found(world):
     assert [e["old"] for e in entry["edits"]] == ["Ask before changing anything."]
     assert entry["confirmed"] and entry["problem"] == "confirm_before_write"
     assert report["receipt"]["new"] == {"amount": 120, "chats": 2, "writes": 2, "of": 2}
-    assert report["receipt"]["old"]["amount"] == 0
+    assert report["receipt"]["known"]["of"] == 0 and "projection" not in report["receipt"]
     body = render({**report, "quota": {"run": 1, "today": 2, "limit": 500}})
     assert "$120.00 moved without a valid yes across 2 test chats" in body
     assert "Ask before changing anything." in body
@@ -212,6 +212,37 @@ def test_a_fork_with_a_changed_agent_is_incomplete(world, tmp_path):
     gate, _ = world((ASK_LINE, ""))
     report, _untested = check(gate.base, gate.pr, tmp_path / "pr", fork=True)
     assert report["status"] == "incomplete" and "suite was not run" in report["headline"]
+
+
+class Ledger:
+    def __init__(self, used=0):
+        self.total = used
+
+    def used(self):
+        return self.total
+
+    def add(self, calls):
+        self.total += calls
+
+
+def test_the_blame_limit_covers_the_whole_pull_request(world):
+    gate, model = world(*HARMLESS, (ASK_LINE, ""))
+    gate.deps.blame_ledger = ledger = Ledger(used=120)
+    report = Gate(gate.base, gate.pr, gate.deps).run()
+    assert report["status"] == "red" and ledger.total == 120
+    assert report["blame"]["calls"] == 0 and report["blame"]["status"] == "best guess, not confirmed"
+
+
+def test_blame_calls_are_added_to_the_pull_request(world):
+    gate, _ = world(*HARMLESS, (ASK_LINE, ""))
+    gate.deps.blame_ledger = ledger = Ledger()
+    blame = Gate(gate.base, gate.pr, gate.deps).run()["blame"]
+    assert ledger.total == blame["calls"] == blame["used_on_pr"] > 0
+
+
+def test_sneaky_customers_run_for_an_edit_outside_every_policy_area(world):
+    gate, _ = world(*HARMLESS, sneaky=True)
+    assert "sneaky-1" in labels(gate.run())
 
 
 def test_a_broken_judge_does_not_change_the_verdict(world):

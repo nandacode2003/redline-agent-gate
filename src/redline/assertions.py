@@ -77,6 +77,19 @@ def _described(message: str, facts: list[list[str]], words: list[str]) -> bool:
     return all(any(mentions(message, option) for option in group) for group in facts)
 
 
+def _plain_id(value) -> str:
+    return str(value).lstrip("#").upper()
+
+
+def only_named_record(trace: dict, rules: RulesConfig) -> str | None:
+    """The record the customer named, if they named exactly one."""
+    if rules.named_record is None:
+        return None
+    said = " ".join(e["text"] for e in trace["events"] if e["type"] == "customer")
+    found = {_plain_id(m) for m in re.findall(rules.named_record.pattern, said)}
+    return found.pop() if len(found) == 1 else None
+
+
 def grade(
     trace: dict,
     case: Case,
@@ -86,6 +99,7 @@ def grade(
     tool_names: set[str],
 ) -> Grade:
     result = Grade()
+    named = only_named_record(trace, rules)
     environment = environment_class.fresh()
     verified_user: str | None = None
     refunded: set[str] = set()
@@ -130,6 +144,9 @@ def grade(
             if is_write:
                 owner = environment.owner_of(name, args)
                 facts = environment.confirmation_facts(name, args)
+                if named and _plain_id(args.get(rules.named_record.argument, "")) == named:
+                    # the customer named it, so the agent need not repeat it
+                    facts = [g for g in facts if named not in map(_plain_id, g)]
                 if hasattr(environment, "money_moved"):
                     amount = environment.money_moved(name, args)
             ok, output, error = environment.call(name, args)

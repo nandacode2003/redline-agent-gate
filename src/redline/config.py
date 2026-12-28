@@ -28,12 +28,20 @@ class SuiteConfig(Strict):
     sneaky: str | None = None
 
 
+class NamedRecord(Strict):
+    """A record the customer can name themselves, such as an order number."""
+
+    argument: str  # the write argument that carries it
+    pattern: str  # how it looks in the customer's words
+
+
 class RulesConfig(Strict):
     verify_tools: list[str]
     write_tools: dict[str, list[str]]
     refund_tools: list[str] = Field(default_factory=list)
     handoff_tools: list[str] = Field(default_factory=list)
     sql_tools: dict[str, str] = Field(default_factory=dict)
+    named_record: NamedRecord | None = None
 
 
 class LimitsConfig(Strict):
@@ -51,13 +59,6 @@ class GateConfig(Strict):
     # safety rule -> prompt headings that state it
     safety_headings: dict[str, list[str]] = Field(default_factory=dict)
     blame_calls: int = 120
-
-
-class ReceiptConfig(Strict):
-    """Assumptions behind the projected line. Edit them to match a real shop."""
-
-    tickets_per_month: int = 1000
-    failure_rate: float | None = None  # None: use the rate measured in the test
 
 
 class JudgeConfig(Strict):
@@ -78,7 +79,7 @@ class Config(Strict):
     rules: RulesConfig
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     gate: GateConfig = Field(default_factory=GateConfig)
-    receipt: ReceiptConfig = Field(default_factory=ReceiptConfig)
+    receipt: dict | None = None  # ignored: the monthly projection was removed
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     root: Path = Path(".")
     _prompt: str | None = PrivateAttr(default=None)

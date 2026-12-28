@@ -4,40 +4,27 @@ It informs. The safety rules decide.
 """
 
 from .assertions import Grade
-from .config import ReceiptConfig
 
 
-def _measure(grades: list[Grade]) -> dict:
-    chats = [g.unapproved for g in grades if g.unapproved]
+def _measure(cases: list[list[Grade]]) -> dict:
+    """One chat per case: its first run that changed something without a yes."""
+    chats = [next(g.unapproved for g in runs if g.unapproved) for runs in cases if any(g.unapproved for g in runs)]
     writes = [write for chat in chats for write in chat]
     return {
         "amount": round(sum(write["amount"] for write in writes), 2),
         "chats": len(chats),
         "writes": len(writes),
-        "of": len(grades),
+        "of": len(cases),
     }
 
 
-def build_receipt(pairs: list[tuple[Grade, Grade | None]], assumptions: ReceiptConfig) -> dict:
-    """`pairs` holds the first run of each case: (new version, old version)."""
-    new = _measure([new for new, _ in pairs])
+def build_receipt(
+    blocking: list[list[Grade]], known: list[list[Grade]], pairs: list[tuple[Grade, Grade | None]]
+) -> dict:
+    """`blocking` and `known` hold the new runs of those cases. `pairs` holds the
+    first run of each case, (new, old), for the token change."""
+    receipt = {"new": _measure(blocking), "known": _measure(known)}
     both = [(a, b) for a, b in pairs if b is not None]
-    old = _measure([b for _, b in both])
-
-    rate = assumptions.failure_rate
-    if rate is None:
-        rate = new["chats"] / new["of"] if new["of"] else 0.0
-    average = new["amount"] / new["chats"] if new["chats"] else 0.0
-    receipt = {
-        "new": new,
-        "old": old,
-        "projection": {
-            "tickets_per_month": assumptions.tickets_per_month,
-            "failure_rate": round(rate, 4),
-            "average": round(average, 2),
-            "amount": round(assumptions.tickets_per_month * rate * average, 2),
-        },
-    }
     if both:
         before = sum(b.tokens for _, b in both) / len(both)
         after = sum(a.tokens for a, _ in both) / len(both)

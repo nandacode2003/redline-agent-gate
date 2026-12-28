@@ -35,7 +35,10 @@ def test_a_planted_single_edit():
     play, seen = player(lambda chosen, trial: 6 in chosen)
     result = BlameFinder(EDITS, play, budget=200).find([SUSPECT])
     assert result["status"] == "confirmed" and numbers(result["found"][0]) == [6]
-    assert all(trial <= 2 for _, trial in seen)  # two agreeing runs decide
+    entry = result["found"][0]
+    assert entry["guilty_failed"] == entry["undone_passed"] == [3, 3]
+    # two agreeing runs steer the search; only the named edits and their undoing get a third
+    assert {chosen for chosen, trial in seen if trial == 3} == {frozenset({6}), frozenset(range(1, 9)) - {6}}
 
 
 def test_a_planted_pair():
@@ -72,6 +75,26 @@ def test_a_best_guess_never_names_edits_that_were_seen_to_hold():
     assert result["status"] == "best guess, not confirmed"
     # edit 5 alone was tried and held, so only what is still known to break is named
     assert numbers(result["found"][0]) == list(range(1, 9))
+
+
+def test_two_of_three_is_only_likely():
+    play, _ = player(lambda chosen, trial: 6 in chosen and (trial < 3 or len(chosen) == 8))
+    result = BlameFinder(EDITS, play, budget=200).find([SUSPECT])
+    assert result["status"] == "likely"
+    assert result["found"][0]["guilty_failed"] == [2, 3] and not result["found"][0]["confirmed"]
+
+
+def test_a_case_that_needs_no_calls_is_answered_when_the_budget_is_gone():
+    saved = Suspect(SUSPECT.case.model_copy(update={"id": "case-2"}), SUSPECT.problem, True, calls=9)
+
+    def play(chosen, case, trial):
+        broken = 6 in chosen
+        safety = [{"rule": "confirm_before_write", "detail": "x"}] if broken else []
+        return Grade(passed=not broken, safety=safety), 0
+
+    finder = BlameFinder(EDITS, play, budget=0, cached=lambda numbers, case, trial: case.id == "case-2")
+    result = finder.find([SUSPECT, saved])
+    assert result["status"] == "confirmed" and result["found"][0]["case_id"] == "case-2"
 
 
 def test_saved_chats_cost_nothing_even_with_no_budget():
