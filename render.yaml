@@ -3,6 +3,9 @@ services:
     name: redline-api
     runtime: python
     plan: free
+    buildFilter:
+      ignoredPaths:
+        - web/**  # the website is deployed on its own
     buildCommand: pip install uv && uv sync --frozen --no-dev --extra api
     startCommand: uv run --no-sync uvicorn redline_api.main:create_app --factory --host 0.0.0.0 --port $PORT
     healthCheckPath: /health

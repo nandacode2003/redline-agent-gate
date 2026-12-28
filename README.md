@@ -134,6 +134,23 @@ uv run uvicorn redline_api.main:create_app --factory
 quota counts and judge answers need the ingest token.
 [render.yaml](render.yaml) describes the service.
 
+## Website
+
+[web/](web/) is the landing page and dashboard, built with Next.js. Every page is
+static and reads only `web/data/snapshot.json`, so it never waits for the API.
+
+```sh
+uv run python web/scripts/export_snapshot.py   # refresh the data, no AI calls
+cd web && npm install && npm run dev
+```
+
+The export opens the database read-only and grades the saved chats with the current
+rules. It expects the demo shop in a folder next to this one, or `--shop DIR`.
+Commit the new snapshot and deploy again to publish it.
+
+The drawings use [rough.js](https://roughjs.com) (MIT). The fonts are under the SIL
+Open Font License.
+
 ## Licence
 
 MIT.
