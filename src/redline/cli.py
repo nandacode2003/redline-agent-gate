@@ -257,7 +257,7 @@ def _gate_report(base, pr_root: Path, args, env_file) -> dict:
             getattr(judge.model.quota, "flush", lambda: None)()
         except (ProviderError, RuntimeError) as error:
             _say(f"the judge's token count was not saved: {error}")
-    report["quota"] = {"run": quota.spent, "today": quota.used, "limit": quota.rpd}
+    report["quota"] = {"run": quota.spent, "today": quota.used, "limit": quota.rpd, "refused": quota.refused}
     if api:
         results = [
             {

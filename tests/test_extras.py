@@ -1,15 +1,16 @@
 """Comment, LangSmith, compare and receipt."""
 
 import json
+from types import SimpleNamespace
 
 import httpx
 from fake_shop import GATE_PROMPT, PromptModel, make_gate_suite
 
 from redline.assertions import Grade
 from redline.checkpoint import Store
-from redline.comment import MARKER, fenced, plain, post_comment
+from redline.comment import MARKER, fenced, plain, post_comment, render
 from redline.compare import compare, compare_text
-from redline.gate import Deps
+from redline.gate import CaseState, Deps
 from redline.langsmith import send_failed
 from redline.quota import Quota
 from redline.receipt import build_receipt
@@ -86,3 +87,14 @@ def test_compare_two_prompts(tmp_path):
     result = compare(config, other, cases, {"A": deps, "B": deps})
     assert result["totals"]["A"]["passed"] == 2 and result["totals"]["B"]["safety"] == 2
     assert "<- differs" in compare_text(result, {"A": "old", "B": "new"})
+
+
+def test_an_incomplete_comment_shows_a_violation_already_seen():
+    broke = Grade(passed=False, safety=[{"rule": "confirm_before_write", "detail": "no yes"}])
+    state = CaseState(SimpleNamespace(id="case-9"), [({}, broke)], [({}, Grade(passed=True))], undecided="quota used up")
+    body = render({
+        "status": "incomplete", "cases": [state.summary()], "selection": "x",
+        "quota": {"run": 3, "today": 500, "limit": 1000, "refused": True},
+    })
+    assert "Violations already seen" in body and "**case-9** (new 0/1, old 1/1 passed)" in body
+    assert "500 of 1000 used today" in body and "refused further calls" in body

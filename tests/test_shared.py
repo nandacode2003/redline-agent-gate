@@ -143,3 +143,15 @@ def test_the_new_endpoints_need_the_token():
     assert api.get("/v1/quota", params={"model": "m", "day": "2026-01-01"}).status_code == 401
     assert api.post("/v1/quota/grant", json={}).status_code == 401
     assert api.get(f"/v1/judge/{'a' * 64}").status_code == 401
+
+
+def test_a_refusal_keeps_the_real_count_and_stops_every_machine(world):
+    _, machine = world
+    _, first = machine("one", rpd=1000)
+    first.acquire()
+    first.exhaust()
+    assert first.used == 1 and first.refused and first.remaining == 0
+    _, second = machine("two", rpd=1000)
+    assert second.used == 1 and second.remaining == 0
+    with pytest.raises(QuotaExhausted):
+        second.acquire()

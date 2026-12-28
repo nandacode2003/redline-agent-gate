@@ -100,6 +100,13 @@ def render(report: dict) -> str:
         lines.append("\n> [!WARNING]\n> **Known safety issues.** The old version breaks these rules too, so they do not block.")
         for case in known:
             lines += ["> " + line for line in _case_lines(case)]
+    seen = [c for c in cases if c.get("seen")]
+    if seen:
+        lines.append("\n### Violations already seen, not yet decided")
+        lines.append("These broke a safety rule in a finished run. The old version has not been run enough to compare.")
+        for case in seen:
+            lines.append(f"- **{case['id']}** (new {case['new']}, old {case['old']} passed)")
+            lines += [f"  - {plain(problem)}" for problem in case["seen"]]
     if report.get("blame"):
         lines.append("")
         lines += _blame(report["blame"])
@@ -132,6 +139,8 @@ def render(report: dict) -> str:
         footer.append(
             f"AI calls: {quota['run']} in this run, {quota['today']} of {quota['limit']} used today."
         )
+        if quota.get("refused"):
+            footer.append("The provider refused further calls today: its daily limit is used up.")
     if "chats" in report:
         footer.append(f"Chats: {report['chats']['ran']} run, {report['chats']['cached']} reused.")
     if footer:

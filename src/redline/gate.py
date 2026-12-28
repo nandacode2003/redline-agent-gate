@@ -64,7 +64,13 @@ class CaseState:
         runs = self.new
         problems = [f"{s['rule']}: {s['detail']}" for _, g in runs for s in g.safety]
         problems += [f"{f['check']}: {f['detail']}" for _, g in runs for f in g.failures]
+        # a rule already broken must not hide behind "not decided"
+        seen = []
+        if self.label == Label.INFRA_THROTTLED:
+            rules = new_breaks(self.outcomes(self.new), self.outcomes(self.old))
+            seen = [f"{s['rule']}: {s['detail']}" for _, g in runs for s in g.safety if s["rule"] in rules]
         return {
+            "seen": list(dict.fromkeys(seen)),
             "id": self.case.id,
             "label": str(self.label),
             "new": f"{sum(g.passed for _, g in self.new)}/{len(self.new)}",

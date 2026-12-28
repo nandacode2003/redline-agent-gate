@@ -37,7 +37,7 @@ class Quota:
         self.clock = clock
         self.sleep = sleep
         self.spent = 0  # requests made by this process
-        self.state = {"day": "", "requests": 0, "tokens": 0, "recent": []}
+        self.state = {"day": "", "requests": 0, "tokens": 0, "recent": [], "refused": False}
         if self.path.is_file():
             self.state.update(json.loads(self.path.read_text(encoding="utf-8")))
 
@@ -47,7 +47,7 @@ class Quota:
     def _roll(self) -> None:
         now = self.clock()
         if self.state["day"] != self._today():
-            self.state.update(day=self._today(), requests=0, tokens=0)
+            self.state.update(day=self._today(), requests=0, tokens=0, refused=False)
         self.state["recent"] = [r for r in self.state["recent"] if now - r[0] < 60]
 
     def _save(self) -> None:
@@ -64,9 +64,17 @@ class Quota:
     @property
     def remaining(self) -> int:
         used = self.used
+        if self.refused:
+            return 0
         if self.tpd is not None and self.state["tokens"] >= self.tpd:
             return 0
         return max(0, self.rpd - used)
+
+    @property
+    def refused(self) -> bool:
+        """The provider said today's limit is used up. The count stays what was sent."""
+        self._roll()
+        return self.state["refused"]
 
     def fits(self, tokens: int) -> bool:
         """Whether one more request of about this size is within today's limits."""
@@ -121,7 +129,7 @@ class Quota:
 
     def exhaust(self) -> None:
         self._roll()
-        self.state["requests"] = self.rpd
+        self.state["refused"] = True
         self._save()
 
 
@@ -136,9 +144,15 @@ class SharedQuota(Quota):
         self.unsent = 0  # tokens the API has not been told about
         # requests made before the count was shared still count
         self._mirror(self._report(at_least=self.state["requests"]))
+        if api.get("/v1/quota", self._refusals())["used"]:
+            self.state["refused"] = True
+            self._save()
 
     def _slot(self) -> dict:
         return {"model": self.model, "day": self._today()}
+
+    def _refusals(self) -> dict:
+        return {"model": f"refused-{self.model}", "day": self._today()}
 
     def _report(self, at_least: int = 0) -> dict:
         tokens, self.unsent = self.unsent, 0
@@ -195,4 +209,6 @@ class SharedQuota(Quota):
             self._mirror(self._report())
 
     def exhaust(self) -> None:
-        self._mirror(self._report(at_least=self.rpd))
+        super().exhaust()
+        self.api.post("/v1/quota/report", {**self._refusals(), "at_least": 1, "tokens": 0})
+        self.flush()
