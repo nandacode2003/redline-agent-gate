@@ -8,11 +8,13 @@ export const metadata: Metadata = { title: 'Self-test' };
 
 export default function SelfTest() {
   const self = run('self'), slip = self.cases['052'];
+  // the badge speaks for the newest self-test; the squares are the earlier one
+  const latest = finalTests.find(t => t.id === 'again')?.result?.verdict;
   return (
     <>
-      <Head title="Self-test" text="The original prompt checked against itself. Nothing changed, so nothing should block."><Pill verdict={self.verdict} /></Head>
+      <Head title="Self-test" text="The original prompt checked against itself. Nothing changed, so nothing should block."><Pill verdict={latest ?? self.verdict} label={latest === 'block' ? 'Blocked: false alarm' : undefined} /></Head>
       <div className="g">
-        <Card title="Same prompt, fresh chats" text={`Case 052 slipped once in ${word(slip.runs)} tries. That is normal variation, so it goes to review.`}>
+        <Card title="Earlier self-test, re-graded with the new rule" text={`Case 052 slipped once in ${word(slip.runs)} tries. That is normal variation, so it goes to review.`}>
           <div className="sq">{cases.map(c => <Square key={c.id} of={self} id={c.id} label={`Case ${c.id}`} />)}</div>
           <div style={{ marginTop: 14 }}><Legend of={kinds(self)} /></div>
         </Card>

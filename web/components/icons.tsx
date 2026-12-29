@@ -35,7 +35,7 @@ const PILLS: Record<Verdict, [string, IconName, string]> = {
   wait: ['wait', 'wait', 'Not run yet'],
   part: ['wait', 'short', 'Incomplete'],
 };
-export const Pill = ({ verdict }: { verdict: Verdict }) => {
+export const Pill = ({ verdict, label }: { verdict: Verdict; label?: string }) => {
   const [cls, icon, text] = PILLS[verdict];
-  return <span className={`pill ${cls}`}><Icon name={icon} />{text}</span>;
+  return <span className={`pill ${cls}`}><Icon name={icon} />{label ?? text}</span>;
 };
