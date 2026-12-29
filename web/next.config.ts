@@ -18,7 +18,11 @@ const config: NextConfig = {
   turbopack: { root: process.cwd() },
   poweredByHeader: false,
   async redirects() {
-    return [{ source: '/dashboard/overview', destination: '/dashboard', permanent: false }];
+    return [
+      // the address the site had first
+      { source: '/:path*', has: [{ type: 'host', value: 'redline-gate-xi.vercel.app' }], destination: 'https://redline.spandanwho.in/:path*', permanent: true },
+      { source: '/dashboard/overview', destination: '/dashboard', permanent: false },
+    ];
   },
 };
 

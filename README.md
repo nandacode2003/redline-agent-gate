@@ -2,7 +2,7 @@
 
 A release gate for AI agents.
 
-**Live site: https://redline-gate-xi.vercel.app**
+**Live site: https://redline.spandanwho.in**
 
 ## The problem
 
