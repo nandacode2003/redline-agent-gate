@@ -116,6 +116,7 @@ export default function Landing() {
               <li>One came from a bug in our practice customer. We fixed it.</li>
               <li>The other showed that blocking on a single slip was too strict. Now it takes three out of three.</li>
               <li>Re-graded with the new rule, the same saved chats pass.</li>
+              {texts.falseAlarm && <li>{texts.falseAlarm}</li>}
             </ol>
             <p><Link className="link" href="/dashboard/self-test">{texts.selfTestLink}</Link></p>
           </div>

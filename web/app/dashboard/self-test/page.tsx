@@ -31,7 +31,7 @@ export default function SelfTest() {
             <li>Tested on one demo shop with one AI model.</li>
             <li>A case that passes its first run is not repeated, so rare slips can be missed.</li>
             <li>Someone with write access could edit the workflow file inside their own pull request.</li>
-            {texts.surprises.map(t => <li key={t}>{t}</li>)}
+            {[...texts.surprises, ...texts.testNotes].map(t => <li key={t}>{t}</li>)}
           </ul>
         </Card>
       </div>

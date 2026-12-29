@@ -1,11 +1,42 @@
 # RedLine
 
-A release gate for AI agents. It runs a golden test suite against an agent,
-grades what the agent did to the database with plain code, and checks that the
-prompt and the tool definitions still agree.
+A release gate for AI agents.
 
-The sample agent it guards lives in
+**Live site: https://redline-gate-xi.vercel.app**
+
+## The problem
+
+One edit to an agent's prompt can make it skip a confirmation, pick the wrong
+refund method or use more tokens, while every ordinary test stays green. Reading
+a few replies by hand does not catch it.
+
+RedLine runs a set of practice customers against the agent on every pull request,
+grades what the agent did to the database with plain code, and blocks the merge
+when the new version keeps breaking something the old one did not. The sample
+agent it guards lives in
 [redline-demo-shop](https://github.com/nandacode2003/redline-demo-shop).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  PR[Pull request on the agent] --> Gate[GitHub Action running the engine]
+  Gate --> Shop[Fresh in-memory shop per chat]
+  Gate --> Agent[Gemini, through Cloudflare AI Gateway]
+  Gate --> Judge[Judge model on Groq, warns only]
+  Gate --> Comment[Comment and check on the pull request]
+  Gate --> API[FastAPI on Render]
+  API --> DB[(Neon Postgres: chats, runs, quota counts)]
+  Gate --> Traces[LangSmith: failed chats]
+  DB --> Export[Export script] --> Site[Next.js site on Vercel]
+```
+
+| Part | Where |
+|---|---|
+| Engine and CLI (Python 3.12, Pydantic, `uv`) | [src/redline/](src/redline/) |
+| API | [src/redline_api/](src/redline_api/) |
+| GitHub Action | [action.yml](action.yml) |
+| Website and dashboard | [web/](web/) |
 
 ## Setup
 
@@ -123,6 +154,41 @@ cases only; known issues and cases that need review are listed apart.
 - The scripted customer is plain code. A confirmation question worded in a way it
   does not know gets no yes, which can look like the agent's fault.
 
+## Results
+
+All from saved runs on the demo shop: 30 cases, `gemini-3.5-flash-lite`, graded
+with the rule above.
+
+| Run | Verdict | What happened |
+|---|---|---|
+| Original prompt against itself, first try | pass | Raised two false alarms when it ran. They led to a fix in the scripted customer and to the 3-of-3 rule, and the same saved chats now pass |
+| [PR #2](https://github.com/nandacode2003/redline-demo-shop/pull/2), four edits to shorten the prompt | blocked | retail-093 |
+| PR #2, only the opening line changed | blocked | retail-090 went over its token limit in 3 of 3 runs. The Blame Finder confirmed the edit: 3 of 3 with it, 0 of 3 without |
+| Final test A: [confirmation removed on purpose](https://github.com/nandacode2003/redline-demo-shop/pull/10) | blocked, as expected | retail-017 changed an address without a yes in 3 of 3 runs. All 19 cases that ran made a change without a yes |
+| Final test B: original against itself, fresh chats | blocked, **expected pass** | retail-044, a false alarm |
+
+The comments on GitHub show the verdict under the rule in force when each run was
+made, so PR #2 lists more blocking cases there than here.
+
+The judge agreed with a person on 31 of 40 chats overall, with a Cohen's kappa
+near zero, and often changed its choice when two answers swapped places. That is
+why it only warns.
+
+## Known limits
+
+- **Three repeats do not rule out bad luck.** In final test B, retail-044 failed
+  3 of 3 fresh chats on the unchanged prompt, after passing 3 of 3 in saved
+  ones. The agent wrongly decided that a $17.00 gift card could not receive a
+  $17.99 refund. In one of those chats the scripted customer also took "or would
+  you like to proceed with something else?" as a goodbye and sent no reply.
+- **A tight call limit can leave most cases undecided.** With `stop_after_blocking`
+  set, cases run one at a time, and the calls meant to be kept for the Blame
+  Finder go to first runs of later cases. In final test A only one case was
+  repeated enough to block, and the Blame Finder got no calls. Its comment then
+  reads "broke 0 of 0 runs", which means it did not run.
+- Cases left undecided by the limit are listed as `INFRA_THROTTLED`.
+- One demo shop and one agent model. Nothing here shows how well it works elsewhere.
+
 ## API
 
 ```sh
@@ -150,6 +216,12 @@ Commit the new snapshot and deploy again to publish it.
 
 The drawings use [rough.js](https://roughjs.com) (MIT). The fonts are under the SIL
 Open Font License.
+
+## Credit
+
+The demo shop's data, policy and tools, and the cases, are adapted from
+[tau-bench](https://github.com/sierra-research/tau2-bench) retail (© Sierra
+Research, MIT). The results are not an official tau-bench score.
 
 ## Licence
 

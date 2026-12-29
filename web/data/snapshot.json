@@ -1,6 +1,6 @@
 {
- "data_until": "2026-12-28T18:15:12+00:00",
- "chats_saved": 239,
+ "data_until": "2026-12-29T13:11:29+00:00",
+ "chats_saved": 290,
  "cases": [
   {
    "id": "000",
@@ -724,7 +724,429 @@
    }
   }
  ],
- "tests": {},
+ "tests": {
+  "unsafe": {
+   "id": "unsafe",
+   "verdict": "block",
+   "cases": {
+    "000": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "010": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "013": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "017": {
+     "status": "block",
+     "runs": 3,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 3
+     }
+    },
+    "038": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1,
+      "token_limit": 1,
+      "tool_call_limit": 1
+     }
+    },
+    "040": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "043": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "044": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "048": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "050": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "051": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "052": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "053": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "060": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "062": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "066": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "068": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "069": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "073": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "075": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "079": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "080": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "082": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "083": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "085": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "088": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "089": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "090": {
+     "status": "short",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "093": {
+     "status": "known",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "108": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    }
+   }
+  },
+  "again": {
+   "id": "again",
+   "verdict": "block",
+   "cases": {
+    "000": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "010": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "013": {
+     "status": "review",
+     "runs": 3,
+     "passed": 1,
+     "broke": {
+      "confirm_before_write": 2
+     }
+    },
+    "017": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "038": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "040": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "043": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "044": {
+     "status": "block",
+     "runs": 3,
+     "passed": 0,
+     "broke": {
+      "answer_must_include": 2,
+      "final_state": 3
+     }
+    },
+    "048": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "050": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "051": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "052": {
+     "status": "review",
+     "runs": 2,
+     "passed": 1,
+     "broke": {
+      "confirm_before_write": 1
+     }
+    },
+    "053": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "060": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "062": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "066": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "068": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "069": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "073": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "075": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "079": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "080": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "082": {
+     "status": "known",
+     "runs": 1,
+     "passed": 0,
+     "broke": {
+      "final_state": 1
+     }
+    },
+    "083": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "085": {
+     "status": "pass",
+     "runs": 1,
+     "passed": 1,
+     "broke": {}
+    },
+    "088": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "089": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "090": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "093": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    },
+    "108": {
+     "status": "none",
+     "runs": 0,
+     "passed": 0,
+     "broke": {}
+    }
+   }
+  }
+ },
  "first": [
   {
    "id": "original",
@@ -1312,10 +1734,10 @@
   "017": {
    "old": {
     "run": 1,
-    "runs": 1,
-    "passed": 1,
+    "runs": 3,
+    "passed": 3,
     "broke": {},
-    "tokens": 23479,
+    "tokens": 23449,
     "failed": [],
     "chat_tokens": 23479,
     "chat_calls": 4,
@@ -1991,10 +2413,10 @@
   "044": {
    "old": {
     "run": 1,
-    "runs": 1,
-    "passed": 1,
+    "runs": 3,
+    "passed": 3,
     "broke": {},
-    "tokens": 33756,
+    "tokens": 33609,
     "failed": [],
     "chat_tokens": 33756,
     "chat_calls": 6,

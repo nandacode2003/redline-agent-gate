@@ -123,6 +123,18 @@ export const testResult = (r: Run | (typeof finalTests)[number]['result']) => {
 };
 const surprises = finalTests.filter(t => t.result && t.result.verdict !== t.wants);
 export const allProved = waiting.length === 0;
+
+/* what the final tests showed beyond blocked or pass */
+const ran = (r: (typeof finalTests)[number]['result']) => Object.entries(r?.cases ?? {}).filter(([, c]) => c.status !== 'none');
+const [unsafe, again] = finalTests.map(t => ran(t.result));
+const skipped = unsafe.filter(([, c]) => c.broke[yes]).length;
+const blocked = unsafe.filter(([, c]) => c.status === 'block').length;
+const alarm = again.filter(([, c]) => c.status === 'block').map(([id]) => id);
+const testNotes: string[] = [];
+if (skipped > blocked)
+  testNotes.push(`With the unsafe prompt, ${skipped} of the ${unsafe.length} cases that ran made a change without a yes, but only ${blocked} ${blocked === 1 ? 'was' : 'were'} repeated enough to block. The call limit ran out first, so the Blame Finder could not name the edit.`);
+if (alarm.includes('044'))
+  testNotes.push('Case 044 was a false alarm. In all three fresh chats the agent wrongly decided that a $17.00 gift card could not receive a $17.99 refund. Saved chats of the same prompt had passed 3 of 3, so three repeats do not rule out bad luck.');
 export const texts = {
   replay: runs.some(r => r.test)
     ? 'The agent is replaying the last saved run of this pull request, one practice customer at a time.'
@@ -136,5 +148,9 @@ export const texts = {
       : 'Both tests used fresh chats and ended as expected.',
   surprises: surprises.map(t => `The final test “${t.name}” was expected to end in ${t.expect.toLowerCase()}. ${testResult(t.result)}`),
   alarms: word(snapshot.self_test_alarms),
+  testNotes,
+  falseAlarm: alarm.length
+    ? `In the final run with fresh chats it still raised a false alarm, on ${plural(alarm.length, 'case')} ${alarm.join(' and ')}.`
+    : '',
   total: cases.length,
 };
